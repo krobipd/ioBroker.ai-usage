@@ -231,7 +231,7 @@ die Datei liegt außerhalb jedes tsconfig-include, dort überlebte ein toter `fo
 Sprung auf vitest 5) · CI-Job `admin-check-and-lint`, der beides fährt.
 ⚠️ Der Job installiert **beide** Abhängigkeitsbäume: der Lint der Komponente lädt die
 Prettier-Regel, und Prettier löst seine Konfiguration aufwärts zur Root-Datei auf, die
-`@iobroker/eslint-config` importiert ([[feedback_ci_job_im_leeren_klon_pruefen]]).
+`@iobroker/eslint-config` importiert.
 
 **Test-Oberfläche krobi:** NUR das Claude-Abo (Max). ChatGPT-Abo, Gemini-Abo, OpenRouter, DeepSeek,
 OpenAI-Organisation und Anthropic-Organisation sind vorbild-/messungs-belegt, aber nie an einem
