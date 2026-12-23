@@ -59,7 +59,7 @@
     "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^5.0.2",
     "iobroker-adapter-checks": "^0.18.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typescript": "~6.0.3",
     "vitest": "^5.1.1"
   },
