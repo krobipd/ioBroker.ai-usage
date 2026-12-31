@@ -457,3 +457,39 @@ describe("a Google window that is not running, and pools that stop arriving", ()
     ]);
   });
 });
+
+describe("a window Google names without a value", () => {
+  test("a bucket without a fraction is named as empty, unless the model has another one", () => {
+    const snapshot = parseGeminiQuota({
+      buckets: [
+        { modelId: "used", remainingFraction: 0.5 },
+        { modelId: "used" },
+        { modelId: "idle", remainingFraction: null },
+      ],
+    });
+    expect(snapshot.limits?.map(window => window.name)).toEqual(["used"]);
+    expect(snapshot.emptyWindows).toEqual(["idle"]);
+  });
+
+  test("pools without a fraction stay the plan and lose their old values", async () => {
+    let fraction: number | null = 0.2;
+    const provider = geminiSubProvider(
+      memoryStore({ accessToken: "a", refreshToken: "r", expiresAt: 10 * 60_000, accountRef: "p" }),
+      url =>
+        Promise.resolve(
+          url.endsWith(":retrieveUserQuotaSummary")
+            ? { groups: [{ displayName: "G", buckets: [{ bucketId: "g-5h", remainingFraction: fraction }] }] }
+            : { buckets: [{ modelId: "m", remainingFraction: 0 }] },
+        ),
+      () => Promise.resolve({}),
+      () => 0,
+      900, // the pool query on every round
+    );
+    const first = await provider.fetch();
+    expect(first.limits?.map(window => window.name)).toEqual(["pool-G-g-5h", "m"]);
+    fraction = null;
+    const second = await provider.fetch();
+    expect(second.limits?.map(window => [window.name, window.scoped])).toEqual([["m", true]]);
+    expect(second.emptyWindows).toEqual(["pool-G-g-5h"]);
+  });
+});

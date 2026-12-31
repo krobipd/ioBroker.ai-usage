@@ -11,7 +11,7 @@ import {
 import type { FormPost, JsonPost } from "../http";
 import { refreshGeminiTokens } from "./gemini-auth";
 import type { LogOnceLogger } from "../log-once";
-import { finiteNumber, sanitizeId } from "../pure-helpers";
+import { emptyWindowNames, finiteNumber, sanitizeId } from "../pure-helpers";
 import { windowNotRunning } from "../reset-time";
 import { SILENT_LOG, SideQuery } from "./side-query";
 
@@ -179,6 +179,7 @@ export function parseGeminiQuota(body: unknown, nowMs: number = Date.now()): Usa
   // first one used to win, and a 5-hour bucket at 10 % hid a week at 100 % (decision
   // 100, CodexBar `parseQuotaBuckets` keeps the smallest remaining fraction as well).
   const byName = new Map<string, LimitWindow>();
+  const withoutValue: string[] = [];
   for (const entry of buckets) {
     if (typeof entry !== "object" || entry === null) {
       continue;
@@ -187,13 +188,14 @@ export function parseGeminiQuota(body: unknown, nowMs: number = Date.now()): Usa
     // `finiteNumber`, not `Number`: `Number(null)` is 0, and a null remaining
     // fraction would have been reported as a bucket that is 100 % used.
     const fraction = finiteNumber(bucket.remainingFraction);
-    if (fraction === undefined) {
-      continue;
-    }
     const model = typeof bucket.modelId === "string" ? bucket.modelId : "";
     const kind = typeof bucket.tokenType === "string" ? bucket.tokenType.toLowerCase() : "";
     const name = sanitizeId(model || kind || "quota");
     if (!name) {
+      continue;
+    }
+    if (fraction === undefined) {
+      withoutValue.push(name);
       continue;
     }
     // NOT `scoped`: Google reports no plan-wide window, so these buckets ARE the plan
@@ -218,7 +220,8 @@ export function parseGeminiQuota(body: unknown, nowMs: number = Date.now()): Usa
     }
   }
   const limits = [...byName.values()];
-  return limits.length ? { limits } : {};
+  const emptyWindows = emptyWindowNames(withoutValue, limits);
+  return { ...(limits.length ? { limits } : {}), ...(emptyWindows ? { emptyWindows } : {}) };
 }
 
 /**
@@ -232,9 +235,14 @@ export function parseGeminiQuota(body: unknown, nowMs: number = Date.now()): Usa
  *
  * @param body the parsed answer
  * @param nowMs current time (ms)
+ * @param withoutValue receives the names of pools the answer names without a value
  * @returns the pool windows, possibly none
  */
-export function parseGeminiPools(body: unknown, nowMs: number = Date.now()): LimitWindow[] {
+export function parseGeminiPools(
+  body: unknown,
+  nowMs: number = Date.now(),
+  withoutValue: string[] = [],
+): LimitWindow[] {
   const raw = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   const pools: LimitWindow[] = [];
   const seen = new Set<string>();
@@ -250,9 +258,6 @@ export function parseGeminiPools(body: unknown, nowMs: number = Date.now()): Lim
       }
       const data = bucket as Record<string, unknown>;
       const fraction = finiteNumber(data.remainingFraction);
-      if (fraction === undefined) {
-        continue;
-      }
       const part =
         (typeof data.displayName === "string" && data.displayName) ||
         (typeof data.window === "string" && data.window) ||
@@ -264,6 +269,10 @@ export function parseGeminiPools(body: unknown, nowMs: number = Date.now()): Lim
         part;
       const name = sanitizeId(`pool-${groupName || "quota"}-${key || "window"}`);
       if (!name || seen.has(name)) {
+        continue;
+      }
+      if (fraction === undefined) {
+        withoutValue.push(name);
         continue;
       }
       seen.add(name);
@@ -310,6 +319,7 @@ export function geminiSubProvider(
   // values: the scoping of the model buckets must not flip between rounds — that
   // would switch which window drives the warning, round by round.
   let pools: LimitWindow[] = [];
+  let emptyPools: string[] = [];
   // Counts down to the next pool call; 0 = ask on this round (so the first round of
   // a process does). Every ~15 minutes: Google answers bursts with 429, and a second
   // call per round would double the requests of every Google account (decision 54's
@@ -389,6 +399,7 @@ export function geminiSubProvider(
       if (due) {
         try {
           const current = (await store.load()) ?? tokens;
+          const named: string[] = [];
           const fresh = parseGeminiPools(
             await callCodeAssist(
               "retrieveUserQuotaSummary",
@@ -397,9 +408,11 @@ export function geminiSubProvider(
               post,
             ),
             now(),
+            named,
           );
-          if (fresh.length > 0) {
+          if (fresh.length > 0 || named.length > 0) {
             pools = fresh;
+            emptyPools = named;
             poolsQuery.succeeded();
           }
         } catch (e) {
@@ -407,12 +420,14 @@ export function geminiSubProvider(
           poolsQuery.failed(e);
         }
       }
-      if (pools.length === 0) {
+      if (pools.length === 0 && emptyPools.length === 0) {
         return snapshot;
       }
       // Pools present: they are the plan, the model buckets only a part of it.
       const models = (snapshot.limits ?? []).map(window => ({ ...window, scoped: true }));
-      return { ...snapshot, limits: [...pools, ...models] };
+      const limits = [...pools, ...models];
+      const emptyWindows = emptyWindowNames([...emptyPools, ...(snapshot.emptyWindows ?? [])], limits);
+      return { ...snapshot, limits, ...(emptyWindows ? { emptyWindows } : {}) };
     },
   };
 }

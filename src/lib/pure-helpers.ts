@@ -28,6 +28,18 @@ export function sanitizeId(name: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+/**
+ * The windows an answer names without a value, minus those it has a value for elsewhere.
+ *
+ * @param named the names found without a value
+ * @param limits the windows that carry one
+ * @returns the names for `UsageSnapshot.emptyWindows`, or undefined when none is left
+ */
+export function emptyWindowNames(named: Iterable<string>, limits: readonly { name: string }[]): string[] | undefined {
+  const names = [...new Set(named)].filter(name => !limits.some(window => window.name === name));
+  return names.length > 0 ? names : undefined;
+}
+
 /** The provider kinds the adapter knows — derived from the catalogue in `provider.ts`. */
 export const PROVIDER_KINDS: readonly string[] = PROVIDERS.map(entry => entry.kind);
 

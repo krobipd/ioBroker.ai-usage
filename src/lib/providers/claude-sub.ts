@@ -8,7 +8,7 @@ import {
   type UsageProvider,
   type UsageSnapshot,
 } from "../provider";
-import { finiteNumber, sanitizeId } from "../pure-helpers";
+import { emptyWindowNames, finiteNumber, sanitizeId } from "../pure-helpers";
 import { CLAUDE_OAUTH, refreshTokens } from "./claude-auth";
 
 /**
@@ -49,6 +49,7 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
   }
   const limits: LimitWindow[] = [];
   const seen = new Set<string>();
+  const withoutValue: string[] = [];
   const push = (
     name: string,
     label: string,
@@ -65,7 +66,11 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
     // apply, and `Number(null)` is 0 — a window nobody has an allowance for would
     // have been reported as "0 % used".
     const value = finiteNumber(percent);
-    if (!id || seen.has(id) || value === undefined) {
+    if (!id || seen.has(id)) {
+      return;
+    }
+    if (value === undefined) {
+      withoutValue.push(id);
       return;
     }
     seen.add(id);
@@ -159,30 +164,36 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
     }
   }
 
-  // Fallback for older payloads without the limits[] array.
-  if (limits.length === 0) {
-    const flat = (
-      key: string,
-      name: string,
-      label: string,
-      labelKey: string,
-      scoped = false,
-      labelArg?: string,
-    ): void => {
-      const block = raw[key];
-      if (typeof block === "object" && block !== null) {
-        const data = block as Record<string, unknown>;
-        push(name, label, data.utilization, data.resets_at, scoped, labelKey, labelArg, undefined, data.locked_reason);
-      }
-    };
-    flat("five_hour", "session", "Session (5 h)", "nameWindowSession");
-    flat("seven_day", "week", "Week (all models)", "nameWindowWeek");
+  // The flat blocks: the whole answer for older payloads without the limits[] array.
+  // Next to it they speak for the two plan-wide windows it left out — a session nobody
+  // has started has no entry there, only `five_hour: null` (recorded 2026-11-08).
+  const flat = (
+    key: string,
+    name: string,
+    label: string,
+    labelKey: string,
+    scoped = false,
+    labelArg?: string,
+  ): void => {
+    if (key in raw) {
+      const data = (raw[key] ?? {}) as Record<string, unknown>;
+      push(name, label, data.utilization, data.resets_at, scoped, labelKey, labelArg, undefined, data.locked_reason);
+    }
+  };
+  const older = limits.length === 0;
+  flat("five_hour", "session", "Session (5 h)", "nameWindowSession");
+  flat("seven_day", "week", "Week (all models)", "nameWindowWeek");
+  if (older) {
     flat("seven_day_sonnet", "week-sonnet", "Week Sonnet", "nameWindowModelWeek", true, "Sonnet");
   }
 
   const snapshot: UsageSnapshot = {};
   if (limits.length > 0) {
     snapshot.limits = limits;
+  }
+  const emptyWindows = emptyWindowNames(withoutValue, limits);
+  if (emptyWindows) {
+    snapshot.emptyWindows = emptyWindows;
   }
   applyExtraUsage(raw, snapshot);
   return snapshot;

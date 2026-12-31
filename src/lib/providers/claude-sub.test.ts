@@ -447,3 +447,56 @@ describe("what the audit of 2026-09-15 found", () => {
     expect(calls).toBe(2);
   });
 });
+
+describe("a window the provider names without a value", () => {
+  // A Max account on 2026-11-08, as BackplaneWorks/Backplane recorded it (`claude_usage.rs`,
+  // `RECORDED`): no session is running, so its block is null and `limits[]` has no entry.
+  const RECORDED = {
+    five_hour: null,
+    seven_day: { utilization: 64, resets_at: "2026-11-11T17:00:00.229000+00:00", locked_reason: null },
+    seven_day_oauth_apps: null,
+    seven_day_opus: null,
+    seven_day_sonnet: null,
+    seven_day_cowork: null,
+    tangelo: null,
+    limits: [
+      { kind: "weekly_all", percent: 64, resets_at: "2026-11-11T17:00:00.229000+00:00", scope: null, is_active: true },
+      {
+        kind: "weekly_scoped",
+        percent: 0,
+        resets_at: "2026-11-11T17:00:00+00:00",
+        scope: { model: { id: null, display_name: "Fable" }, surface: null },
+        is_active: false,
+      },
+    ],
+  };
+
+  test("a null block next to other windows is named as empty, never as 0 %", () => {
+    const snapshot = parseClaudeUsage(RECORDED);
+    expect(snapshot.limits?.map(window => window.name)).toEqual(["week", "weekly_scoped-Fable"]);
+    // Only the session: the other null keys are no windows this adapter reads.
+    expect(snapshot.emptyWindows).toEqual(["session"]);
+  });
+
+  test("an entry with a null percentage is named as empty as well", () => {
+    const [week, fable] = RECORDED.limits;
+    const snapshot = parseClaudeUsage({ ...RECORDED, limits: [week, { ...fable, percent: null }] });
+    expect(snapshot.limits?.map(window => window.name)).toEqual(["week"]);
+    expect(snapshot.emptyWindows).toEqual(["weekly_scoped-Fable", "session"]);
+  });
+
+  test("a value in the flat block counts where limits[] leaves the window out", () => {
+    const snapshot = parseClaudeUsage({ ...RECORDED, five_hour: { utilization: 5, resets_at: null } });
+    expect(snapshot.limits?.map(window => [window.name, window.percent])).toEqual([
+      ["week", 64],
+      ["weekly_scoped-Fable", 0],
+      ["session", 5],
+    ]);
+    expect(snapshot.emptyWindows).toBeUndefined();
+  });
+
+  test("a key the answer does not carry names nothing", () => {
+    const { five_hour: _gone, ...rest } = RECORDED;
+    expect(parseClaudeUsage(rest).emptyWindows).toBeUndefined();
+  });
+});

@@ -183,6 +183,13 @@ export interface TokenInfo {
 export interface UsageSnapshot {
   /** Limit windows (subscription accounts). */
   limits?: LimitWindow[];
+  /**
+   * Names of windows the answer NAMES without a value — a null block or a null
+   * percentage, as Claude sends for a session nobody has started. Not a window that is
+   * gone: its datapoints stay and are emptied. Not a window at 0 % either, and never a
+   * reason to create one — providers also send null for windows the account never had.
+   */
+  emptyWindows?: string[];
   /** Granted budget. */
   credits?: CreditInfo;
   /** Real money spent. */

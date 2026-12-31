@@ -723,6 +723,7 @@ export class PollEngine {
       await this.removeVanished(
         runtime,
         writes.map(write => write.id),
+        snapshot.emptyWindows ?? [],
       );
       runtime.sweepFailed = false;
     } catch (e) {
@@ -773,8 +774,13 @@ export class PollEngine {
    *
    * @param runtime the account's runtime
    * @param delivered the state ids this snapshot wrote
+   * @param emptyWindows the windows it named without a value
    */
-  private async removeVanished(runtime: AccountRuntime, delivered: string[]): Promise<void> {
+  private async removeVanished(
+    runtime: AccountRuntime,
+    delivered: string[],
+    emptyWindows: readonly string[],
+  ): Promise<void> {
     const known = runtime.deliveredIds ?? (await this.deps.listStateIds(runtime.config.id));
     // The view of the first round waits on the database; a shutdown in that wait must
     // not be followed by zeroed models and deleted objects (decision 47, the sweep).
@@ -782,7 +788,9 @@ export class PollEngine {
       return;
     }
     const reported = this.zeroUnusedModels(known, delivered);
-    for (const id of orphanObjectIds(known, reported, runtime.staticIds)) {
+    const emptied = this.emptyWindowStates(runtime.config.id, known, reported, emptyWindows);
+    const gone = orphanObjectIds(known, reported, [...runtime.staticIds, ...emptied]);
+    for (const id of gone) {
       if (this.stopped) {
         return;
       }
@@ -790,7 +798,37 @@ export class PollEngine {
       runtime.createdObjects.delete(id);
       this.deps.log.info(`${runtime.config.name}: removed "${id}" — the provider no longer reports it`);
     }
-    runtime.deliveredIds = reported;
+    // Everything the account still has, not only what this round wrote: a round that
+    // said nothing about the windows made the adapter forget them, and the next one
+    // could neither empty nor remove what was still in the tree.
+    runtime.deliveredIds = [...new Set([...known, ...reported])].filter(id => !gone.includes(id));
+  }
+
+  /**
+   * Empty the windows the provider named without a value.
+   *
+   * Only what the tree already has: a null also arrives for windows the account never
+   * had, and none of them may turn into a folder.
+   *
+   * @param accountId the account's object id
+   * @param known every state id the account had before
+   * @param reported the state ids this round wrote
+   * @param emptyWindows the windows named without a value
+   * @returns the ids that were emptied — they stay in the tree
+   */
+  private emptyWindowStates(
+    accountId: string,
+    known: readonly string[],
+    reported: readonly string[],
+    emptyWindows: readonly string[],
+  ): string[] {
+    const prefixes = emptyWindows.map(name => `${accountId}.limits.${name}.`);
+    const ids = known.filter(id => prefixes.some(prefix => id.startsWith(prefix)) && !reported.includes(id));
+    for (const id of ids) {
+      // Through the changed-write: it stays empty for hours, that is no new measurement.
+      void this.deps.setStateChanged(id, id.endsWith(".active") ? false : null);
+    }
+    return ids;
   }
 
   /**

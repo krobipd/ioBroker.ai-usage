@@ -535,3 +535,31 @@ describe("a window that is not running has no reset", () => {
     expect(warnings).toEqual(["the reset credits could not be read — HTTP 500; the last values are kept"]);
   });
 });
+
+describe("a window ChatGPT names without a value", () => {
+  const used = { used_percent: 12, limit_window_seconds: 604800, reset_at: 0 };
+
+  test("a null window, a null percentage and a null block are named as empty", () => {
+    const empty = (rate_limit: unknown): string[] | undefined =>
+      parseChatgptUsage({
+        rate_limit,
+        additional_rate_limits: [{ metered_feature: "spark", rate_limit: { secondary_window: used } }],
+      }).emptyWindows;
+    expect(empty({ primary_window: null, secondary_window: used })).toEqual(["session"]);
+    expect(empty({ primary_window: { used_percent: null }, secondary_window: used })).toEqual(["session"]);
+    expect(empty(null)).toEqual(["session", "week"]);
+    // Not named at all is not the same as named without a value.
+    expect(empty({ secondary_window: used })).toBeUndefined();
+  });
+
+  test("the windows of a single model as well", () => {
+    const snapshot = parseChatgptUsage({
+      rate_limit: { primary_window: used, secondary_window: used },
+      additional_rate_limits: [
+        { metered_feature: "spark", rate_limit: { primary_window: null, secondary_window: used } },
+        { metered_feature: "other", rate_limit: null },
+      ],
+    });
+    expect(snapshot.emptyWindows).toEqual(["spark-session", "other-session", "other-week"]);
+  });
+});

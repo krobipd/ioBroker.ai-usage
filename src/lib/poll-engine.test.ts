@@ -2263,3 +2263,72 @@ describe("a host another request was throttled on", () => {
     expect(calls).toBe(2);
   });
 });
+
+describe("a window the provider names without a value", () => {
+  const session = { name: "session", labelKey: "nameWindowSession", label: "Session (5 h)", percent: 100 };
+  const week = { name: "week", labelKey: "nameWindowWeek", label: "Week (all models)", percent: 10 };
+  const sessionStates = ["percent", "resetAt", "active"].map(name => `a.limits.session.${name}`);
+
+  async function run(h: Harness, script: (UsageSnapshot | (() => never))[]): Promise<void> {
+    const rounds = script.length;
+    const engine = new PollEngine(
+      [account({ id: "a", name: "A" })],
+      new Map([["a", scriptedProvider(script)]]),
+      300,
+      h.deps,
+    );
+    await engine.start();
+    for (let round = 0; round < rounds; round++) {
+      await h.tick();
+      h.clock.now += 5 * 60_000;
+    }
+  }
+
+  test("its datapoints stay and lose their value; it counts for no warning", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [session, week] }, { limits: [week], emptyWindows: ["session"] }]);
+    expect(h.deleted).toEqual([]);
+    expect(sessionStates.map(id => h.states.get(id))).toEqual([null, null, false]);
+    expect(h.states.get("a.warning")).toBe(false);
+    expect(h.states.get("total.maxLimitPercent")).toBe(10);
+  });
+
+  test("the first round after a start finds them in the database", async () => {
+    const h = makeHarness();
+    h.existing.push(...sessionStates);
+    h.states.set("a.limits.session.percent", 42);
+    await run(h, [{ limits: [week], emptyWindows: ["session"] }]);
+    expect(h.deleted).toEqual([]);
+    expect(h.states.get("a.limits.session.percent")).toBeNull();
+  });
+
+  test("a window the tree never had is not created", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [week], emptyWindows: ["session"] }]);
+    expect(h.objects.filter(id => id.includes("session"))).toEqual([]);
+    expect(h.states.has("a.limits.session.percent")).toBe(false);
+  });
+
+  test("a window it no longer names at all is still removed, also after an empty round", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [session, week] }, { limits: [week], emptyWindows: ["session"] }, { limits: [week] }]);
+    expect(h.deleted).toEqual(expect.arrayContaining([...sessionStates, "a.limits.session"]));
+  });
+
+  test("with every window empty nothing is removed and nothing keeps its old number", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [session, week] }, { emptyWindows: ["session"] }]);
+    expect(h.deleted).toEqual([]);
+    expect(h.states.get("a.limits.session.percent")).toBeNull();
+    expect(h.states.get("a.warning")).toBe(false);
+  });
+
+  test("a round that says nothing about windows does not make the adapter forget them", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [session, week] }, {}, { limits: [week], emptyWindows: ["session"] }]);
+    expect(h.states.get("a.limits.session.percent")).toBeNull();
+    const gone = makeHarness();
+    await run(gone, [{ limits: [session, week] }, {}, { limits: [week] }]);
+    expect(gone.deleted).toContain("a.limits.session");
+  });
+});

@@ -9,7 +9,7 @@ import {
   type UsageSnapshot,
 } from "../provider";
 import type { LogOnceLogger } from "../log-once";
-import { finiteNumber, sanitizeId } from "../pure-helpers";
+import { emptyWindowNames, finiteNumber, sanitizeId } from "../pure-helpers";
 import { windowNotRunning } from "../reset-time";
 import { CHATGPT_IDENTITY, refreshChatgptTokens } from "./chatgpt-auth";
 import { SILENT_LOG, SideQuery } from "./side-query";
@@ -145,6 +145,10 @@ export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): Us
   const rateLimit = (raw.rate_limit ?? {}) as Record<string, unknown>;
   const spend = (raw.spend_control ?? {}) as Record<string, unknown>;
   const planLock = lockOf(rateLimit, raw.rate_limit_reached_type, spend.reached === true);
+  const withoutValue: string[] = [];
+  // Named, but without a value: a null window, or the whole block null. A key that is
+  // not there names nothing.
+  const named = (block: unknown, key: string): boolean => block === null || (typeof block === "object" && key in block);
   const session = readWindow(
     rateLimit.primary_window,
     nowMs,
@@ -165,9 +169,13 @@ export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): Us
   );
   if (session) {
     limits.push(session);
+  } else if (named(raw.rate_limit, "primary_window")) {
+    withoutValue.push("session");
   }
   if (week) {
     limits.push(week);
+  } else if (named(raw.rate_limit, "secondary_window")) {
+    withoutValue.push("week");
   }
   // One entry per metered feature (a model like GPT-5.3-Codex-Spark), and each entry
   // is a STATUS BLOCK of its own — `{ allowed, limit_reached, primary_window,
@@ -191,9 +199,9 @@ export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): Us
     const block = (typeof status === "object" && status !== null ? status : {}) as Record<string, unknown>;
     const lock = lockOf(status);
     const shown = label || feature;
-    for (const [suffix, raw5, key, english] of [
-      ["session", block.primary_window, "nameWindowModelSession", `Session (${shown})`],
-      ["week", block.secondary_window, "nameWindowModelWeek", `Week (${shown})`],
+    for (const [suffix, source, key, english] of [
+      ["session", "primary_window", "nameWindowModelSession", `Session (${shown})`],
+      ["week", "secondary_window", "nameWindowModelWeek", `Week (${shown})`],
     ] as const) {
       const name = `${base}-${suffix}`;
       // Case-insensitive: ioBroker ids are case-sensitive, so two spellings of one
@@ -201,12 +209,14 @@ export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): Us
       if (limits.some(window => window.name.toLowerCase() === name.toLowerCase())) {
         continue;
       }
-      const window = readWindow(raw5, nowMs, name, english, key, shown, lock);
+      const window = readWindow(block[source], nowMs, name, english, key, shown, lock);
       if (window) {
         // These sit next to the plan-wide session/week windows and cover one model
         // each — reported, but never the reason for a warning (LimitWindow.scoped).
         window.scoped = true;
         limits.push(window);
+      } else if (named(status, source)) {
+        withoutValue.push(name);
       }
     }
   }
@@ -214,6 +224,10 @@ export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): Us
   const snapshot: UsageSnapshot = {};
   if (limits.length) {
     snapshot.limits = limits;
+  }
+  const emptyWindows = emptyWindowNames(withoutValue, limits);
+  if (emptyWindows) {
+    snapshot.emptyWindows = emptyWindows;
   }
 
   const credits = (raw.credits ?? {}) as Record<string, unknown>;
