@@ -163,6 +163,13 @@ so instead of pretending to be connected; signing in again is all it takes.
     Placeholder for the next version (at the beginning of the line):
 -->
 
+### **WORK IN PROGRESS**
+
+- Fixed: After a provider throttled one account, a second account of the same provider or a new sign-in kept asking it — now everything waits until the pause is over
+- Fixed: A ChatGPT sign-in no longer breaks off when OpenAI throttles while you are entering the code
+- Fixed: ChatGPT and Google showed a reset time that moved along with the clock although nothing had been used — it now stays empty until the window starts
+- Improved: The log says once when Google's shared limits or the ChatGPT reset credits can no longer be read, and when they are back
+
 ### 0.16.0 (2026-09-25) — stable
 
 - Fixed: ChatGPT limits of a single model (such as GPT-5.3-Codex-Spark) were never shown — each now gets its own 5-hour and weekly window

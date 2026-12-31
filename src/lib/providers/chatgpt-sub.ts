@@ -9,7 +9,9 @@ import {
   type UsageSnapshot,
 } from "../provider";
 import { finiteNumber, sanitizeId } from "../pure-helpers";
+import { windowNotRunning } from "../reset-time";
 import { CHATGPT_IDENTITY, refreshChatgptTokens } from "./chatgpt-auth";
+import { SILENT_LOG, SideQuery, type SideQueryLog } from "./side-query";
 
 /** Where the subscription usage lives (the endpoint OpenAI's own Codex client uses). */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
@@ -31,6 +33,7 @@ export const CHATGPT_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/r
  * through, so a future format change cannot produce a year-58000 timestamp.
  *
  * @param raw the window object
+ * @param nowMs current time (ms)
  * @param name the object id segment
  * @param label the English label for log lines
  * @param labelKey i18n key for the translated object name
@@ -40,6 +43,7 @@ export const CHATGPT_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/r
  */
 function readWindow(
   raw: unknown,
+  nowMs: number,
   name: string,
   label: string,
   labelKey: string,
@@ -63,7 +67,14 @@ function readWindow(
   const resetAt = finiteNumber(entry.reset_at) ?? 0;
   if (resetAt > 0) {
     const ms = resetAt > 1e12 ? resetAt : resetAt * 1000;
-    window.resetAt = new Date(ms).toISOString();
+    const lengthMs = (finiteNumber(entry.limit_window_seconds) ?? 0) * 1000;
+    // The server's own clock where it sends the countdown: a host whose time is off
+    // would otherwise miss a window that is exactly one length away.
+    const after = finiteNumber(entry.reset_after_seconds);
+    const serverNow = after === undefined ? nowMs : ms - after * 1000;
+    if (!windowNotRunning(percent, ms, serverNow, lengthMs)) {
+      window.resetAt = new Date(ms).toISOString();
+    }
   }
   if (lockedReason) {
     window.lockedReason = lockedReason;
@@ -111,9 +122,10 @@ const CHATGPT_USAGE_KEYS = ["rate_limit", "credits", "additional_rate_limits"] a
  * balance arrives as a string in the schema but as a number in practice.
  *
  * @param body the parsed answer
+ * @param nowMs current time (ms)
  * @returns the snapshot
  */
-export function parseChatgptUsage(body: unknown): UsageSnapshot {
+export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): UsageSnapshot {
   if (typeof body !== "object" || body === null) {
     // "service": the service answered with something we cannot read — that is a
     // fault of its own, not a missing connection.
@@ -134,13 +146,22 @@ export function parseChatgptUsage(body: unknown): UsageSnapshot {
   const planLock = lockOf(rateLimit, raw.rate_limit_reached_type, spend.reached === true);
   const session = readWindow(
     rateLimit.primary_window,
+    nowMs,
     "session",
     "Session (5 h)",
     "nameWindowSession",
     undefined,
     planLock,
   );
-  const week = readWindow(rateLimit.secondary_window, "week", "Week", "nameWindowWeekShort", undefined, planLock);
+  const week = readWindow(
+    rateLimit.secondary_window,
+    nowMs,
+    "week",
+    "Week",
+    "nameWindowWeekShort",
+    undefined,
+    planLock,
+  );
   if (session) {
     limits.push(session);
   }
@@ -179,7 +200,7 @@ export function parseChatgptUsage(body: unknown): UsageSnapshot {
       if (limits.some(window => window.name.toLowerCase() === name.toLowerCase())) {
         continue;
       }
-      const window = readWindow(raw5, name, english, key, shown, lock);
+      const window = readWindow(raw5, nowMs, name, english, key, shown, lock);
       if (window) {
         // These sit next to the plan-wide session/week windows and cover one model
         // each — reported, but never the reason for a warning (LimitWindow.scoped).
@@ -268,6 +289,7 @@ export function parseChatgptResetCredits(body: unknown, nowMs: number): { count:
  * @param now clock (ms)
  * @param intervalSec the adapter's poll interval — sets how often the voucher
  *   inventory is asked for (roughly hourly, whatever the user configured)
+ * @param log where a failing voucher query is reported to
  * @returns the provider
  */
 export function chatgptSubProvider(
@@ -276,7 +298,9 @@ export function chatgptSubProvider(
   fetchJson: JsonFetch = getJson,
   now: () => number = Date.now,
   intervalSec = 300,
+  log: SideQueryLog = SILENT_LOG,
 ): UsageProvider {
+  const vouchersQuery = new SideQuery("the reset credits", log);
   // Counts down to the next voucher fetch; 0 means "ask on this round", so the
   // first round of a process always does.
   let sinceVouchers = 0;
@@ -314,6 +338,7 @@ export function chatgptSubProvider(
           current => refreshChatgptTokens(current, postJson, now()),
           current => fetchJson(CHATGPT_USAGE_URL, usageHeaders(current)),
         ),
+        now(),
       );
       // Reset-voucher inventory — best-effort second call: its failure must not
       // discard the usage snapshot that already succeeded. The datapoints keep
@@ -348,8 +373,10 @@ export function chatgptSubProvider(
         credits.resetCredits = vouchers.count;
         credits.resetCreditsNextExpiry = vouchers.nextExpiry;
         snapshot.credits = credits;
-      } catch {
+        vouchersQuery.succeeded();
+      } catch (e) {
         // inventory unavailable this round — the usage snapshot stands on its own
+        vouchersQuery.failed(e);
       }
       return snapshot;
     },

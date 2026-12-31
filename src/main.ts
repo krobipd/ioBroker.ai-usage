@@ -19,6 +19,7 @@ import { SignInManager } from "./lib/sign-in-manager";
 import { claudeSubProvider } from "./lib/providers/claude-sub";
 import { chatgptSubProvider } from "./lib/providers/chatgpt-sub";
 import { geminiSubProvider } from "./lib/providers/gemini-sub";
+import type { SideQueryLog } from "./lib/providers/side-query";
 import { anthropicApiProvider } from "./lib/providers/anthropic-api";
 import { deepSeekProvider } from "./lib/providers/deepseek";
 import { openAiProvider } from "./lib/providers/openai";
@@ -779,16 +780,35 @@ export class AiUsageAdapter extends utils.Adapter {
     account: AccountConfig,
     intervalSec: number,
   ): Promise<{ provider?: UsageProvider; reason?: string }> {
+    const log: SideQueryLog = {
+      debug: m => this.log.debug(`${account.name}: ${m}`),
+      info: m => this.log.info(`${account.name}: ${m}`),
+      warn: m => this.log.warn(`${account.name}: ${m}`),
+    };
     switch (account.provider) {
       case "claude-sub":
         return { provider: claudeSubProvider(this.tokenStore(account.provider), postJson) };
       case "chatgpt-sub":
         return {
-          provider: chatgptSubProvider(this.tokenStore(account.provider), postJson, getJson, Date.now, intervalSec),
+          provider: chatgptSubProvider(
+            this.tokenStore(account.provider),
+            postJson,
+            getJson,
+            Date.now,
+            intervalSec,
+            log,
+          ),
         };
       case "gemini-sub":
         return {
-          provider: geminiSubProvider(this.tokenStore(account.provider), postJson, postForm, Date.now, intervalSec),
+          provider: geminiSubProvider(
+            this.tokenStore(account.provider),
+            postJson,
+            postForm,
+            Date.now,
+            intervalSec,
+            log,
+          ),
         };
       default: {
         const resolved = await this.resolveKey(account);

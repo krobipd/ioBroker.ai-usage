@@ -467,3 +467,71 @@ describe("the device-code start", () => {
     expect(calls[0].options).toBeUndefined();
   });
 });
+
+describe("a window that is not running has no reset", () => {
+  const now = Date.UTC(2026, 11, 31, 13);
+  const month = 2_592_000;
+
+  test("nothing used and a whole window to go: the reset would only move along", () => {
+    const at = now / 1000 + month;
+    const idle = { used_percent: 0, limit_window_seconds: month, reset_after_seconds: month, reset_at: at };
+    const snapshot = parseChatgptUsage(
+      {
+        rate_limit: { primary_window: idle },
+        additional_rate_limits: [{ metered_feature: "spark", rate_limit: { primary_window: idle } }],
+      },
+      now,
+    );
+    expect(snapshot.limits?.map(window => [window.percent, window.resetAt])).toEqual([
+      [0, undefined],
+      [0, undefined],
+    ]);
+  });
+
+  test("a running window keeps it, and a host whose clock is off changes nothing", () => {
+    const window = (left: number): unknown => ({
+      rate_limit: {
+        primary_window: {
+          used_percent: 0,
+          limit_window_seconds: 18000,
+          reset_after_seconds: left,
+          reset_at: now / 1000 + left,
+        },
+      },
+    });
+    const oneHourOff = now - 3_600_000;
+    expect(parseChatgptUsage(window(9000), oneHourOff).limits?.[0].resetAt).toBe("2026-12-31T15:30:00.000Z");
+    expect(parseChatgptUsage(window(18000), oneHourOff).limits?.[0].resetAt).toBeUndefined();
+  });
+
+  test("the provider hands its clock to the parser and reports a failing voucher query once", async () => {
+    const warnings: string[] = [];
+    let voucherCalls = 0;
+    const provider = chatgptSubProvider(
+      memoryStore({ accessToken: "a", refreshToken: "r", expiresAt: now + 10 * 60_000 }),
+      () => Promise.resolve({}),
+      url => {
+        if (url.includes("rate-limit-reset-credits")) {
+          voucherCalls++;
+          return voucherCalls === 1
+            ? Promise.resolve({ credits: [] })
+            : Promise.reject(new FetchError("service", "HTTP 500"));
+        }
+        return Promise.resolve({
+          rate_limit: {
+            primary_window: { used_percent: 0, limit_window_seconds: month, reset_at: now / 1000 + month },
+          },
+        });
+      },
+      () => now,
+      3600, // the voucher query on every round
+      { debug: () => undefined, info: () => undefined, warn: m => warnings.push(m) },
+    );
+    const first = await provider.fetch();
+    expect(first.limits?.[0].resetAt).toBeUndefined();
+    await provider.fetch();
+    await provider.fetch();
+    expect(voucherCalls).toBe(3);
+    expect(warnings).toEqual(["the reset credits could not be read — HTTP 500; the last values are kept"]);
+  });
+});

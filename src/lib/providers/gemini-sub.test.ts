@@ -393,3 +393,62 @@ describe("names that cannot become an id (D09, 2026-09-25)", () => {
     expect(pools[0].percent).toBe(60);
   });
 });
+
+describe("a Google window that is not running, and pools that stop arriving", () => {
+  const now = Date.UTC(2026, 11, 31, 13);
+  const inHours = (hours: number): string => new Date(now + hours * 3_600_000).toISOString();
+
+  test("an unused bucket or pool has no reset, a used one keeps it", () => {
+    const buckets = [
+      { modelId: "idle", remainingFraction: 1, resetTime: inHours(5) },
+      { modelId: "epoch", remainingFraction: 1, resetTime: "1970-01-01T00:00:00Z" },
+      { modelId: "used", remainingFraction: 0.9, resetTime: inHours(5) },
+    ];
+    expect(parseGeminiQuota({ buckets }, now).limits?.map(window => window.resetAt)).toEqual([
+      undefined,
+      undefined,
+      inHours(5),
+    ]);
+    const groups = [
+      {
+        displayName: "Gemini Models",
+        buckets: [
+          { bucketId: "5h", window: "5h", remainingFraction: 1, resetTime: inHours(5) },
+          { bucketId: "weekly", window: "weekly", remainingFraction: 1, resetTime: inHours(100) },
+        ],
+      },
+    ];
+    expect(parseGeminiPools({ groups }, now).map(window => window.resetAt)).toEqual([undefined, inHours(100)]);
+  });
+
+  test("the first refused pool query is one warning, its return one line", async () => {
+    const lines: string[] = [];
+    let broken = false;
+    const provider = geminiSubProvider(
+      memoryStore({ accessToken: "a", refreshToken: "r", expiresAt: now + 10 * 60_000, accountRef: "p" }),
+      url => {
+        if (url.endsWith(":retrieveUserQuotaSummary")) {
+          return broken
+            ? Promise.reject(new FetchError("service", "HTTP 500"))
+            : Promise.resolve({ groups: [{ buckets: [{ bucketId: "g-5h", remainingFraction: 0.1 }] }] });
+        }
+        return Promise.resolve({ buckets: [{ modelId: "m", remainingFraction: 1, resetTime: inHours(5) }] });
+      },
+      () => Promise.resolve({}),
+      () => now,
+      900, // the pool query on every round
+      { debug: () => undefined, info: m => lines.push(`info ${m}`), warn: m => lines.push(`warn ${m}`) },
+    );
+    const first = await provider.fetch();
+    expect(first.limits?.find(window => window.name === "m")?.resetAt).toBeUndefined();
+    broken = true;
+    await provider.fetch();
+    await provider.fetch();
+    broken = false;
+    await provider.fetch();
+    expect(lines).toEqual([
+      "warn the shared limits could not be read — HTTP 500; the last values are kept",
+      "info the shared limits are being delivered again",
+    ]);
+  });
+});

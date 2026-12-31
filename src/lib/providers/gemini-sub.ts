@@ -11,6 +11,8 @@ import {
 import type { FormPost, JsonPost } from "../http";
 import { refreshGeminiTokens } from "./gemini-auth";
 import { finiteNumber, sanitizeId } from "../pure-helpers";
+import { windowNotRunning } from "../reset-time";
+import { SILENT_LOG, SideQuery, type SideQueryLog } from "./side-query";
 
 /**
  * Google's internal Code-Assist endpoints. The `daily-` host is tried first:
@@ -138,6 +140,21 @@ export function noProjectReason(info: CodeAssistInfo): string {
 }
 
 /**
+ * The reset of one quota bucket — none while its window is not running.
+ *
+ * @param resetTime the reported `resetTime`
+ * @param percent the utilisation of the bucket
+ * @param nowMs current time (ms)
+ * @returns the reset, or undefined
+ */
+function runningReset(resetTime: unknown, percent: number, nowMs: number): string | undefined {
+  if (typeof resetTime !== "string" || !resetTime) {
+    return undefined;
+  }
+  return windowNotRunning(percent, Date.parse(resetTime), nowMs) ? undefined : resetTime;
+}
+
+/**
  * Turn a `retrieveUserQuota` answer into limit windows.
  *
  * Google reports what is LEFT (`remainingFraction` 0…1); the tree shows utilisation,
@@ -145,9 +162,10 @@ export function noProjectReason(info: CodeAssistInfo): string {
  * guessed — an invented 0 % would read as "nothing used yet".
  *
  * @param body the parsed answer
+ * @param nowMs current time (ms)
  * @returns the snapshot
  */
-export function parseGeminiQuota(body: unknown): UsageSnapshot {
+export function parseGeminiQuota(body: unknown, nowMs: number = Date.now()): UsageSnapshot {
   if (typeof body !== "object" || body === null) {
     // "service": the endpoint answered with an unreadable body — its own fault,
     // not a connection problem (which only a thrown fetch means).
@@ -189,8 +207,9 @@ export function parseGeminiQuota(body: unknown): UsageSnapshot {
       labelArg: model || kind || "",
       percent: Math.round((1 - Math.min(Math.max(fraction, 0), 1)) * 1000) / 10,
     };
-    if (typeof bucket.resetTime === "string" && bucket.resetTime) {
-      window.resetAt = bucket.resetTime;
+    const resetAt = runningReset(bucket.resetTime, window.percent, nowMs);
+    if (resetAt) {
+      window.resetAt = resetAt;
     }
     const known = byName.get(name);
     if (!known || window.percent > known.percent) {
@@ -211,9 +230,10 @@ export function parseGeminiQuota(body: unknown): UsageSnapshot {
  * where they exist, a model bucket is only part of it (decision 101).
  *
  * @param body the parsed answer
+ * @param nowMs current time (ms)
  * @returns the pool windows, possibly none
  */
-export function parseGeminiPools(body: unknown): LimitWindow[] {
+export function parseGeminiPools(body: unknown, nowMs: number = Date.now()): LimitWindow[] {
   const raw = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   const pools: LimitWindow[] = [];
   const seen = new Set<string>();
@@ -254,8 +274,9 @@ export function parseGeminiPools(body: unknown): LimitWindow[] {
         labelArg: label,
         percent: Math.round((1 - Math.min(Math.max(fraction, 0), 1)) * 1000) / 10,
       };
-      if (typeof data.resetTime === "string" && data.resetTime) {
-        window.resetAt = data.resetTime;
+      const resetAt = runningReset(data.resetTime, window.percent, nowMs);
+      if (resetAt) {
+        window.resetAt = resetAt;
       }
       pools.push(window);
     }
@@ -272,6 +293,7 @@ export function parseGeminiPools(body: unknown): LimitWindow[] {
  * @param now clock (ms)
  * @param intervalSec the adapter's poll interval — sets how often the pool summary
  *   is asked for (at most every 15 minutes, whatever the user configured)
+ * @param log where a failing pool query is reported to
  * @returns the provider
  */
 export function geminiSubProvider(
@@ -280,7 +302,9 @@ export function geminiSubProvider(
   postForm: FormPost,
   now: () => number = Date.now,
   intervalSec = 300,
+  log: SideQueryLog = SILENT_LOG,
 ): UsageProvider {
+  const poolsQuery = new SideQuery("the shared limits", log);
   // The last pool answer. Kept when the second call fails, like the ChatGPT voucher
   // values: the scoping of the model buckets must not flip between rounds — that
   // would switch which window drives the warning, round by round.
@@ -356,6 +380,7 @@ export function geminiSubProvider(
             }
           },
         ),
+        now(),
       );
       const poolEvery = Math.max(1, Math.round(900 / Math.max(1, intervalSec)));
       const due = sincePools <= 0;
@@ -370,12 +395,15 @@ export function geminiSubProvider(
               current.accessToken,
               post,
             ),
+            now(),
           );
           if (fresh.length > 0) {
             pools = fresh;
+            poolsQuery.succeeded();
           }
-        } catch {
+        } catch (e) {
           // Best effort: the model buckets stand on their own, the last pools stay.
+          poolsQuery.failed(e);
         }
       }
       if (pools.length === 0) {
