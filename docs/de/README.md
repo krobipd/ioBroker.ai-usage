@@ -51,14 +51,17 @@ bitte über ein Issue, wenn etwas nicht stimmt.
 
 ### Optionen
 
-| Option                 | Wirkung                                                                                                               | Standard |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------- | -------- |
-| **Abfrage-Intervall**  | Wie oft jedes Konto abgefragt wird, in Sekunden. Minimum 60 s                                                         | 300 s    |
-| **Benachrichtigungen** | Eine ioBroker-Meldung, wenn ein Konto seine Warnschwelle überschreitet oder die Zugangsdaten nicht mehr funktionieren | ein      |
+| Option                             | Wirkung                                                                                                                                                                                        | Standard |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Abfrage-Intervall**              | Wie oft jedes Konto abgefragt wird, in Sekunden. Minimum 60 s                                                                                                                                  | 300 s    |
+| **Benachrichtigungen**             | Eine ioBroker-Meldung, wenn ein Konto seine Warnschwelle überschreitet oder die Zugangsdaten nicht mehr funktionieren                                                                          | ein      |
+| **Datenpunkte löschen**            | Ob ein Datenpunkt, den der Adapter nicht mehr braucht, auch dann gelöscht wird, wenn du ihn aufzeichnest oder ein anderer Adapter ihn nutzt. Aus: Er bleibt leer stehen, und das Log nennt ihn | an       |
+| **Auch die History-Werte löschen** | Ob seine Werte in history, sql oder influxdb mitgelöscht werden. Aus: Sie bleiben dort erhalten                                                                                                | aus      |
 
 Die Konten werden zeitlich versetzt abgefragt. Antwortet ein Anbieter mit „zu viele
-Anfragen", geht genau dieses Konto in einen wachsenden Backoff (10 Minuten, verdoppelnd
-bis zu einer Stunde) — die zuletzt gelesenen Werte bleiben dabei stehen.
+Anfragen", fragt der Adapter diesen Anbieter für keines deiner Konten mehr, bis die genannte
+Wartezeit um ist (ohne Angabe 10 Minuten, bei Wiederholung verdoppelt bis zu einer Stunde) —
+die zuletzt gelesenen Werte bleiben dabei stehen.
 
 ---
 

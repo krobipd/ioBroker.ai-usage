@@ -51,13 +51,16 @@ looks wrong.
 
 ### Options
 
-| Option            | What it does                                                                                         | Default |
-| ----------------- | ---------------------------------------------------------------------------------------------------- | ------- |
-| **Poll interval** | How often each account is queried, in seconds. Minimum 60 s                                          | 300 s   |
-| **Notifications** | One ioBroker notification when an account crosses its warn threshold or its credentials stop working | on      |
+| Option                          | What it does                                                                                                                                      | Default |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| **Poll interval**               | How often each account is queried, in seconds. Minimum 60 s                                                                                       | 300 s   |
+| **Notifications**               | One ioBroker notification when an account crosses its warn threshold or its credentials stop working                                              | on      |
+| **Delete datapoints**           | Whether a datapoint the adapter no longer needs goes even if you record it or another adapter uses it. Off: it stays, empty, and the log names it | on      |
+| **Delete the history data too** | Whether its values in history, sql or influxdb go as well. Off: they stay there                                                                   | off     |
 
 Accounts are queried in a staggered order, and a provider that answers "too many
-requests" puts that account into a growing backoff (10 minutes, doubling up to an hour)
+requests" is not asked again for any of your accounts until the wait it names is over
+(10 minutes when it names none, doubled on each repeat up to an hour)
 while the last values stay in place.
 
 ---
