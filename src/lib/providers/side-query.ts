@@ -1,32 +1,27 @@
 import { errorText } from "../error-text";
+import { LogOnce, type LogOnceLogger } from "../log-once";
 import { FetchError } from "../provider";
 
-/** Where a {@link SideQuery} reports to. */
-export interface SideQueryLog {
-  /** Everything that needs no action. */
-  debug(message: string): void;
-  /** The recovery from a warning. */
-  info(message: string): void;
-  /** The first refusal after the values had been arriving. */
-  warn(message: string): void;
-}
-
 /** Reports nothing — for callers without a log. */
-export const SILENT_LOG: SideQueryLog = { debug: () => undefined, info: () => undefined, warn: () => undefined };
+export const SILENT_LOG: LogOnceLogger = {
+  debug: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+};
 
 /**
  * The second query of an account: its failure must not discard the usage answer that
  * already arrived, so the round goes on and the last values stay.
  *
  * That used to happen in silence — the account stayed green while the shared limits of
- * a Google account could stand still for weeks. Now the first refusal is one warning
- * and the recovery one line. Only where values had arrived before: an account the
- * provider never offers them to has lost nothing. A lost connection stays in `debug`,
- * it is a state and the main query shows it.
+ * a Google account could stand still for weeks. Now the fleet's `LogOnce` says it once
+ * and says once that it is over. Kept from it are two cases: an account that never got
+ * these values has lost nothing, and a lost connection is a state the main query shows.
  */
 export class SideQuery {
   private delivered = false;
-  private warned = false;
+  private readonly once: LogOnce;
 
   /**
    * @param what what the query brings, as the log names it
@@ -34,16 +29,15 @@ export class SideQuery {
    */
   public constructor(
     private readonly what: string,
-    private readonly log: SideQueryLog,
-  ) {}
+    private readonly log: LogOnceLogger,
+  ) {
+    this.once = new LogOnce(log);
+  }
 
   /** The query brought values. */
   public succeeded(): void {
     this.delivered = true;
-    if (this.warned) {
-      this.warned = false;
-      this.log.info(`${this.what} are being delivered again`);
-    }
+    this.once.recovered(this.what, `${this.what} are being delivered`);
   }
 
   /**
@@ -53,12 +47,12 @@ export class SideQuery {
    */
   public failed(error: unknown): void {
     const text = `${this.what} could not be read — ${errorText(error)}; the last values are kept`;
-    const connection = error instanceof FetchError && error.kind === "network";
-    if (!this.delivered || this.warned || connection) {
+    if (!this.delivered || (error instanceof FetchError && error.kind === "network")) {
       this.log.debug(text);
       return;
     }
-    this.warned = true;
-    this.log.warn(text);
+    // One kind for every text: whether the service answers 500 or 503, the values
+    // are missing for the same reason until they arrive again.
+    this.once.report(this.what, text, { kind: "failed" });
   }
 }

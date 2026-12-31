@@ -437,7 +437,12 @@ describe("a Google window that is not running, and pools that stop arriving", ()
       () => Promise.resolve({}),
       () => now,
       900, // the pool query on every round
-      { debug: () => undefined, info: m => lines.push(`info ${m}`), warn: m => lines.push(`warn ${m}`) },
+      {
+        debug: () => undefined,
+        info: m => lines.push(`info ${m}`),
+        warn: m => lines.push(`warn ${m}`),
+        error: () => undefined,
+      },
     );
     const first = await provider.fetch();
     expect(first.limits?.find(window => window.name === "m")?.resetAt).toBeUndefined();
@@ -448,7 +453,7 @@ describe("a Google window that is not running, and pools that stop arriving", ()
     await provider.fetch();
     expect(lines).toEqual([
       "warn the shared limits could not be read — HTTP 500; the last values are kept",
-      "info the shared limits are being delivered again",
+      "info the shared limits are being delivered",
     ]);
   });
 });

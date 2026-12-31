@@ -10,9 +10,10 @@ import {
 } from "../provider";
 import type { FormPost, JsonPost } from "../http";
 import { refreshGeminiTokens } from "./gemini-auth";
+import type { LogOnceLogger } from "../log-once";
 import { finiteNumber, sanitizeId } from "../pure-helpers";
 import { windowNotRunning } from "../reset-time";
-import { SILENT_LOG, SideQuery, type SideQueryLog } from "./side-query";
+import { SILENT_LOG, SideQuery } from "./side-query";
 
 /**
  * Google's internal Code-Assist endpoints. The `daily-` host is tried first:
@@ -302,7 +303,7 @@ export function geminiSubProvider(
   postForm: FormPost,
   now: () => number = Date.now,
   intervalSec = 300,
-  log: SideQueryLog = SILENT_LOG,
+  log: LogOnceLogger = SILENT_LOG,
 ): UsageProvider {
   const poolsQuery = new SideQuery("the shared limits", log);
   // The last pool answer. Kept when the second call fails, like the ChatGPT voucher

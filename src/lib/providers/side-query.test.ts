@@ -7,6 +7,7 @@ function record(): { lines: string[]; query: SideQuery } {
     debug: m => lines.push(`debug ${m}`),
     info: m => lines.push(`info ${m}`),
     warn: m => lines.push(`warn ${m}`),
+    error: m => lines.push(`error ${m}`),
   });
   return { lines, query };
 }
@@ -16,13 +17,15 @@ describe("SideQuery", () => {
     const { lines, query } = record();
     query.succeeded();
     query.failed(new FetchError("service", "HTTP 500"));
-    query.failed(new FetchError("service", "HTTP 500"));
+    query.failed(new FetchError("service", "HTTP 503"));
     query.succeeded();
     query.succeeded();
     expect(lines).toEqual([
+      "debug the shared limits are being delivered",
       "warn the shared limits could not be read — HTTP 500; the last values are kept",
-      "debug the shared limits could not be read — HTTP 500; the last values are kept",
-      "info the shared limits are being delivered again",
+      "debug the shared limits could not be read — HTTP 503; the last values are kept",
+      "info the shared limits are being delivered",
+      "debug the shared limits are being delivered",
     ]);
   });
 
@@ -36,6 +39,6 @@ describe("SideQuery", () => {
     const { lines, query } = record();
     query.succeeded();
     query.failed(new FetchError("network", "ECONNREFUSED"));
-    expect(lines[0]).toMatch(/^debug /);
+    expect(lines.at(-1)).toMatch(/^debug .*ECONNREFUSED/);
   });
 });

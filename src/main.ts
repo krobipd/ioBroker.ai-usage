@@ -19,7 +19,7 @@ import { SignInManager } from "./lib/sign-in-manager";
 import { claudeSubProvider } from "./lib/providers/claude-sub";
 import { chatgptSubProvider } from "./lib/providers/chatgpt-sub";
 import { geminiSubProvider } from "./lib/providers/gemini-sub";
-import type { SideQueryLog } from "./lib/providers/side-query";
+import type { LogOnceLogger } from "./lib/log-once";
 import { anthropicApiProvider } from "./lib/providers/anthropic-api";
 import { deepSeekProvider } from "./lib/providers/deepseek";
 import { openAiProvider } from "./lib/providers/openai";
@@ -780,10 +780,11 @@ export class AiUsageAdapter extends utils.Adapter {
     account: AccountConfig,
     intervalSec: number,
   ): Promise<{ provider?: UsageProvider; reason?: string }> {
-    const log: SideQueryLog = {
+    const log: LogOnceLogger = {
       debug: m => this.log.debug(`${account.name}: ${m}`),
       info: m => this.log.info(`${account.name}: ${m}`),
       warn: m => this.log.warn(`${account.name}: ${m}`),
+      error: m => this.log.error(`${account.name}: ${m}`),
     };
     switch (account.provider) {
       case "claude-sub":

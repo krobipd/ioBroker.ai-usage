@@ -8,10 +8,11 @@ import {
   type UsageProvider,
   type UsageSnapshot,
 } from "../provider";
+import type { LogOnceLogger } from "../log-once";
 import { finiteNumber, sanitizeId } from "../pure-helpers";
 import { windowNotRunning } from "../reset-time";
 import { CHATGPT_IDENTITY, refreshChatgptTokens } from "./chatgpt-auth";
-import { SILENT_LOG, SideQuery, type SideQueryLog } from "./side-query";
+import { SILENT_LOG, SideQuery } from "./side-query";
 
 /** Where the subscription usage lives (the endpoint OpenAI's own Codex client uses). */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
@@ -298,7 +299,7 @@ export function chatgptSubProvider(
   fetchJson: JsonFetch = getJson,
   now: () => number = Date.now,
   intervalSec = 300,
-  log: SideQueryLog = SILENT_LOG,
+  log: LogOnceLogger = SILENT_LOG,
 ): UsageProvider {
   const vouchersQuery = new SideQuery("the reset credits", log);
   // Counts down to the next voucher fetch; 0 means "ask on this round", so the

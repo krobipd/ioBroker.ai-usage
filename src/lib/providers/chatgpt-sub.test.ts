@@ -525,7 +525,7 @@ describe("a window that is not running has no reset", () => {
       },
       () => now,
       3600, // the voucher query on every round
-      { debug: () => undefined, info: () => undefined, warn: m => warnings.push(m) },
+      { debug: () => undefined, info: () => undefined, warn: m => warnings.push(m), error: () => undefined },
     );
     const first = await provider.fetch();
     expect(first.limits?.[0].resetAt).toBeUndefined();
