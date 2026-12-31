@@ -60,7 +60,7 @@ describe("computeTotals", () => {
         {
           name: "session",
           label: "Session (5 h)",
-          labelKey: "nameWindowSession",
+          labelKey: "nameWindowSession" as const,
           percent: 42,
           lockedReason: "usage_limit_reached",
         },
@@ -75,7 +75,7 @@ describe("computeTotals", () => {
         {
           name: "fable",
           label: "Week (Fable)",
-          labelKey: "nameWindowModelWeek",
+          labelKey: "nameWindowModelWeek" as const,
           percent: 42,
           scoped: true,
           lockedReason: "usage_limit_reached",

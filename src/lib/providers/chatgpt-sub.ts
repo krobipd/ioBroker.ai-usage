@@ -1,4 +1,5 @@
 import { getJson, type JsonFetch, type JsonPost } from "../http";
+import type { I18nKey } from "../i18n";
 import { withAuthRetry } from "./auth-retry";
 import {
   FetchError,
@@ -47,7 +48,7 @@ function readWindow(
   nowMs: number,
   name: string,
   label: string,
-  labelKey: string,
+  labelKey: I18nKey,
   labelArg?: string,
   lockedReason?: string,
 ): LimitWindow | undefined {

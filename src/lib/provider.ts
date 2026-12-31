@@ -1,3 +1,5 @@
+import type { I18nKey } from "./i18n";
+
 /**
  * How a subscription account is signed in. Each provider dictates its own flow —
  * the admin panel renders the matching instructions, the adapter drives the rest.
@@ -69,7 +71,7 @@ export interface LimitWindow {
    * "Week (all models)" sat in the tree as plain English — they are OUR wording, not
    * a name that came from the provider).
    */
-  labelKey: string;
+  labelKey: I18nKey;
   /**
    * The foreign part of the name, where there is one — a model or surface the
    * provider named. It is substituted into the key's `%s` in every language.

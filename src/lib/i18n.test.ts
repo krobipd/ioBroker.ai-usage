@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { clearCatalogue, loadCatalogue, tName } from "./i18n";
+import { clearCatalogue, loadCatalogue, tName, type I18nKey } from "./i18n";
 
 const ADMIN_DIR = join(__dirname, "..", "..", "admin");
 const LANGS = ["en", "de", "ru", "pt", "nl", "fr", "it", "es", "pl", "uk", "zh-cn"];
@@ -141,7 +141,7 @@ describe("catalogue completeness", () => {
     const manifest = JSON.parse(readFileSync(join(ADMIN_DIR, "..", "io-package.json"), "utf8")) as {
       instanceObjects: { _id: string; common: { name: unknown; desc?: unknown } }[];
     };
-    const expected: Record<string, string> = {
+    const expected: Record<string, I18nKey> = {
       info: "nameInfoChannel",
       "info.connection": "nameConnection",
       total: "nameTotalFolder",

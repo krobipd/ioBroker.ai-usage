@@ -1,5 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import type en from "../../admin/i18n/en.json";
+
+/** Every key the texts carry — a key that does not exist fails the type check. */
+export type I18nKey = keyof typeof en;
 
 /**
  * Object names as translation objects, read from `admin/i18n/<lang>.json`.
@@ -60,7 +64,7 @@ export function clearCatalogue(): void {
  * @param arg optional replacement for the single `%s` placeholder the text may carry
  * @returns the translation object, or the plain fallback text
  */
-export function tName(key: string, arg?: string | ioBroker.StringOrTranslated): ioBroker.StringOrTranslated {
+export function tName(key: I18nKey, arg?: string | ioBroker.StringOrTranslated): ioBroker.StringOrTranslated {
   const entry = words[key];
   if (!entry) {
     // Never seen this key: the key itself is a visible, greppable defect — far

@@ -2289,8 +2289,8 @@ describe("a host another request was throttled on", () => {
 });
 
 describe("a window the provider names without a value", () => {
-  const session = { name: "session", labelKey: "nameWindowSession", label: "Session (5 h)", percent: 100 };
-  const week = { name: "week", labelKey: "nameWindowWeek", label: "Week (all models)", percent: 10 };
+  const session = { name: "session", labelKey: "nameWindowSession" as const, label: "Session (5 h)", percent: 100 };
+  const week = { name: "week", labelKey: "nameWindowWeek" as const, label: "Week (all models)", percent: 10 };
   const sessionStates = ["percent", "resetAt", "active"].map(name => `a.limits.session.${name}`);
 
   async function run(h: Harness, script: (UsageSnapshot | (() => never))[]): Promise<void> {
@@ -2341,7 +2341,13 @@ describe("a window the provider names without a value", () => {
 
   test("with every window empty nothing is removed and nothing keeps its old number", async () => {
     const h = makeHarness();
-    const fable = { name: "Fable", labelKey: "nameWindowModelWeek", label: "Week (Fable)", percent: 77, scoped: true };
+    const fable = {
+      name: "Fable",
+      labelKey: "nameWindowModelWeek" as const,
+      label: "Week (Fable)",
+      percent: 77,
+      scoped: true,
+    };
     // Fable is not named at all — but an answer without one value removes nothing.
     await run(h, [{ limits: [session, week, fable] }, { emptyWindows: ["session", "week"] }]);
     expect(h.deleted).toEqual([]);

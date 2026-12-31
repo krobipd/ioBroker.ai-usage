@@ -1,4 +1,5 @@
 import { getJson, type JsonFetch, type JsonPost } from "../http";
+import type { I18nKey } from "../i18n";
 import { withAuthRetry } from "./auth-retry";
 import {
   FetchError,
@@ -57,7 +58,7 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
     percent: unknown,
     resetsAt: unknown,
     scoped = false,
-    labelKey = "nameWindowOther",
+    labelKey: I18nKey = "nameWindowOther",
     labelArg?: string,
     active?: unknown,
     lockedReason?: unknown,
@@ -175,7 +176,7 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
     key: string,
     name: string,
     label: string,
-    labelKey: string,
+    labelKey: I18nKey,
     scoped = false,
     labelArg?: string,
   ): void => {

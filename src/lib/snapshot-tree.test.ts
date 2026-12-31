@@ -240,12 +240,12 @@ describe("maxLimitPercent", () => {
   test("a model-scoped window never speaks for the account, however full it is", () => {
     const snapshot = {
       limits: [
-        { name: "session", label: "Session (5 h)", labelKey: "nameWindowSession", percent: 72 },
-        { name: "week", label: "Week (all models)", labelKey: "nameWindowSession", percent: 72 },
+        { name: "session", label: "Session (5 h)", labelKey: "nameWindowSession" as const, percent: 72 },
+        { name: "week", label: "Week (all models)", labelKey: "nameWindowSession" as const, percent: 72 },
         {
           name: "weekly_scoped-Fable",
           label: "weekly scoped Fable",
-          labelKey: "nameWindowSession",
+          labelKey: "nameWindowSession" as const,
           percent: 100,
           scoped: true,
         },
@@ -445,7 +445,7 @@ describe("announced facts versus measurements", () => {
     limits: [
       {
         name: "session",
-        labelKey: "nameWindowSession",
+        labelKey: "nameWindowSession" as const,
         label: "Session",
         percent: 42,
         resetAt: "2026-09-06T14:09:59.898660+00:00",
