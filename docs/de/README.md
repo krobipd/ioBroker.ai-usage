@@ -94,11 +94,16 @@ ai-usage.0
 
 **Einmal angelegte Datenpunkte bleiben.** Lässt ein Anbieter ein Feld zeitweise weg,
 verschwindet der Datenpunkt nicht — Zeitstempel werden stattdessen leer geschrieben.
-Entfernt wird nur ein ganzes Fenster oder Modell, das der Anbieter gar nicht mehr meldet;
-und ein ausgeschaltetes Konto verliert seinen Knoten vollständig.
+Auch ein Fenster, das der Anbieter ohne Wert nennt — eine Sitzung, die niemand begonnen
+hat —, bleibt stehen, seine Datenpunkte sind dann leer. Entfernt wird nur ein ganzes
+Fenster oder Modell, das der Anbieter gar nicht mehr meldet; und ein ausgeschaltetes
+Konto verliert seinen Knoten vollständig.
 
 **`total.costs` summiert nur echtes Geld gleicher Währung** — Stück-Zähler
-(Anfrage-Guthaben, Reset-Gutscheine) und Fremdwährungen bleiben bewusst draußen.
+(Anfrage-Guthaben, Reset-Gutscheine) und Fremdwährungen bleiben bewusst draußen. Gezählt
+wird nur, was nach Verbrauch abgerechnet wird — die Monatsgebühr eines Abos ist nicht
+enthalten. Die Prognose zum Monatsende nimmt für den Rest des Monats die bisherigen
+durchschnittlichen Tagesausgaben an (Tage in UTC).
 
 ---
 

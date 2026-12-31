@@ -93,12 +93,15 @@ ai-usage.0
 ```
 
 **Datapoints stay once they exist.** A provider that leaves a field out for a while does
-not make its datapoint disappear; time stamps are written empty instead. Only a whole
-limit window or model that the provider stopped reporting is removed, and switching an
-account off removes its node completely.
+not make its datapoint disappear; time stamps are written empty instead. A limit window the
+provider names without a value — a session nobody has started — stays as well, with empty
+datapoints. Only a whole limit window or model that the provider stopped reporting is
+removed, and switching an account off removes its node completely.
 
 **`total.costs` only sums real money in the same currency** — piece counters (request
-credits, reset vouchers) and other currencies stay out on purpose.
+credits, reset vouchers) and other currencies stay out on purpose. It counts usage-based
+billing only — a subscription's own monthly fee is not included. The month-end projection
+assumes the average daily spend so far (UTC days) for the rest of the month.
 
 ---
 

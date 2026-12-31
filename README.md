@@ -14,7 +14,7 @@ subscriptions plus OpenRouter, DeepSeek, OpenAI and Anthropic API accounts. Need
 ## Features
 
 - **One node per account** — limit windows with percent and reset time, credits, costs and tokens, named the same way for every provider
-- **Totals** — summed costs, the highest utilisation of any account, and one trigger for automations
+- **Totals** — the highest utilisation of any account, one trigger for automations, and summed costs, counting usage-based billing only — a subscription's own monthly fee is not included
 - **Warn threshold per account** — one notification when an account crosses it
 - **Three subscriptions** — Claude, ChatGPT and Google, signed in with your own account; the settings page walks you through each step
 - **Central credentials** — API keys come from the admin's credential storage, shared with the admin AI assistant
@@ -75,7 +75,7 @@ account — please open an issue if something looks wrong.
 ai-usage.0.
 ├── info.connection            — at least one account is delivering data (bool)
 ├── total.                     — totals across all accounts
-│   ├── costs.today/month/…    — summed real money (same currency only)
+│   ├── costs.today/month/…    — summed real money (same currency only), with the month-end projection assuming the average daily spend so far (UTC days) for the rest of the month
 │   ├── maxLimitPercent        — highest utilisation of any account (limit window or budget)
 │   ├── warningsActive         — accounts above their threshold
 │   ├── limitReached           — an account is at 100 % (automation trigger)
@@ -168,6 +168,7 @@ so instead of pretending to be connected; signing in again is all it takes.
 - Fixed: After a provider throttled one account, a second account of the same provider or a new sign-in kept asking it — now everything waits until the pause is over
 - Fixed: A ChatGPT sign-in no longer breaks off when OpenAI throttles while you are entering the code
 - Fixed: ChatGPT and Google showed a reset time that moved along with the clock although nothing had been used — it now stays empty until the window starts
+- Fixed: A limit nobody is using right now, such as Claude's session, lost its datapoints until the next use — they now stay and are empty
 - Improved: The log says once when Google's shared limits or the ChatGPT reset credits can no longer be read, and when they are back
 
 ### 0.16.0 (2026-09-25) — stable
