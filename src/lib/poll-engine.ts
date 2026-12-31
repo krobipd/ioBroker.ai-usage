@@ -40,6 +40,26 @@ export function isDelivering(state: AccountState): boolean {
 }
 
 /**
+ * A wait in whole minutes, at least one.
+ *
+ * @param waitMs the wait (ms)
+ * @returns the minutes
+ */
+function waitMinutes(waitMs: number): number {
+  return Math.max(1, Math.round(waitMs / 60000));
+}
+
+/**
+ * What `info.error` says while an account waits for a throttle to end.
+ *
+ * @param waitMs how long it still waits (ms)
+ * @returns the text
+ */
+function throttledText(waitMs: number): string {
+  return `Throttled by the provider — retrying in about ${waitMinutes(waitMs)} min, last values kept`;
+}
+
+/**
  * Whether a failure is one a replaced sign-in can produce — and a stale round may
  * therefore drop instead of report (see {@link PollEngine.pollNow}).
  *
@@ -228,6 +248,31 @@ interface AccountRuntime {
   deliveredIds: string[] | null;
   /** The skeleton's own state ids — they never expire. */
   staticIds: string[];
+}
+
+/**
+ * Whether the account already carries a fault of its own, which a host held for
+ * another request must not hide.
+ *
+ * Not one: the start value nobody has reported yet, and a rejected or missing sign-in
+ * the user has replaced since (`pollNow` clears `authNotified`).
+ *
+ * @param runtime the account's runtime
+ * @returns true when its state is a fault that still stands
+ */
+function hasOwnFault(runtime: AccountRuntime): boolean {
+  switch (runtime.state) {
+    case "service-down":
+    case "storage-error":
+      return true;
+    case "no-connection":
+      return runtime.error !== REASON_UNKNOWN;
+    case "unauthorized":
+    case "not-signed-in":
+      return runtime.authNotified;
+    default:
+      return false;
+  }
 }
 
 /**
@@ -905,28 +950,34 @@ export class PollEngine {
       return;
     }
 
+    if (error instanceof FetchError && error.kind === "rate-limit" && error.held) {
+      // The host was not even asked, because another request had been throttled there.
+      // That says nothing about this account: it waits for the host, without a backoff
+      // and without a word on its own connection. A fault it already carries stays —
+      // the reason to sign in again must not turn into "throttled" next to a green icon.
+      const waitMs = error.retryAfterMs ?? 0;
+      runtime.skipUntil = this.deps.now() + waitMs;
+      if (!hasOwnFault(runtime)) {
+        runtime.state = "rate-limited";
+        runtime.error = throttledText(waitMs);
+      }
+      this.deps.log.debug(`${config.name}: not asked — ${message}`);
+      return;
+    }
     if (error instanceof FetchError && error.kind === "rate-limit") {
       // Answered as well — a throttle is a reply, not a lost connection.
       runtime.failCount = 0;
       runtime.serviceOnline = true;
       runtime.state = "rate-limited";
       // The provider's own wait wins when it asks for longer than our backoff, and it
-      // runs from its answer — our backoff runs from the start of the round. A host
-      // that was not even asked, because another request had been throttled there,
-      // says nothing about this account: it waits for the host, without a backoff.
+      // runs from its answer — our backoff runs from the start of the round.
       const now = this.deps.now();
-      const own = error.held ? 0 : roundStart + runtime.backoffMs;
-      runtime.skipUntil = Math.max(own, now + (error.retryAfterMs ?? 0));
-      const minutes = Math.max(1, Math.round((runtime.skipUntil - now) / 60000));
-      runtime.error = `Throttled by the provider — retrying in about ${minutes} min, last values kept`;
-      if (error.held) {
-        this.deps.log.debug(`${config.name}: not asked — ${message}`);
-        return;
-      }
+      runtime.skipUntil = Math.max(roundStart + runtime.backoffMs, now + (error.retryAfterMs ?? 0));
+      runtime.error = throttledText(runtime.skipUntil - now);
       this.logFailure(
         runtime,
         "rate-limit",
-        `${config.name}: rate-limited — backing off for about ${minutes} min, keeping last values`,
+        `${config.name}: rate-limited — backing off for about ${waitMinutes(runtime.skipUntil - now)} min, keeping last values`,
       );
       runtime.backoffMs = Math.min(BACKOFF_MAX_MS, runtime.backoffMs * 2);
       return;

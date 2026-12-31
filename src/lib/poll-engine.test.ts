@@ -2158,6 +2158,72 @@ describe("a host another request was throttled on", () => {
     expect(h.warnings).toEqual([]);
   });
 
+  const refused = (kind: "auth" | "service" | "no-credentials" | "network") => (): never => {
+    throw new FetchError(kind, `answer of ${kind}`);
+  };
+
+  test.each([
+    ["a rejected sign-in", refused("auth"), 1, "Sign-in rejected"],
+    ["a missing sign-in", refused("no-credentials"), 1, "answer of no-credentials"],
+    ["a fault of the service", refused("service"), 1, "reports a fault"],
+    ["a lost connection", refused("network"), 3, "Not reachable"],
+  ])("%s stays on the account while the host is held", async (_name, fault, rounds, text) => {
+    const h = makeHarness();
+    const provider = scriptedProvider([...Array.from({ length: rounds }, () => fault), heldFor(4 * 60_000)]);
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    for (let round = 0; round <= rounds; round++) {
+      await h.tick();
+      h.clock.now += 5 * 60_000;
+    }
+    expect(provider.fetches).toBe(rounds + 1);
+    expect(String(h.states.get("a.info.error"))).toContain(text);
+    expect(h.states.get("a.info.unreach")).toBe(true);
+    expect(h.states.get("total.accountsReachable")).toBe(0);
+  });
+
+  test("values the database refused stay named while the host is held", async () => {
+    const h = makeHarness();
+    const provider = scriptedProvider([planWindow(10), heldFor(4 * 60_000)]);
+    const upsert = h.deps.upsertObject;
+    h.deps.upsertObject = def => (def.id.startsWith("a.limits") ? Promise.reject(new Error("db closed")) : upsert(def));
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    await h.tick();
+    h.clock.now += 5 * 60_000;
+    await h.tick();
+    expect(provider.fetches).toBe(2);
+    expect(String(h.states.get("a.info.error"))).toContain("not stored");
+  });
+
+  test("a held round is no answer: the network strikes before it still count", async () => {
+    const h = makeHarness();
+    const provider = scriptedProvider([
+      refused("network"),
+      refused("network"),
+      heldFor(4 * 60_000),
+      refused("network"),
+    ]);
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    for (let round = 0; round < 4; round++) {
+      await h.tick();
+      h.clock.now += 5 * 60_000;
+    }
+    expect(String(h.states.get("a.info.error"))).toContain("Not reachable after 3 attempts");
+  });
+
+  test("a rejection the user has just answered with a new sign-in does not stay", async () => {
+    const h = makeHarness();
+    const provider = scriptedProvider([refused("auth"), heldFor(4 * 60_000)]);
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    await h.tick();
+    await engine.pollNow("a");
+    expect(String(h.states.get("a.info.error"))).toContain("Throttled");
+    expect(h.states.get("a.info.unreach")).toBe(false);
+  });
+
   test("a new sign-in does not cut the pause short", async () => {
     const h = makeHarness();
     const provider = scriptedProvider([heldFor(30 * 60_000), heldFor(29 * 60_000), planWindow(10)]);
