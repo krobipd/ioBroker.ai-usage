@@ -36,8 +36,8 @@ For details and how to disable it, see the [Sentry plugin documentation](https:/
 ## Requirements
 
 - Node.js >= 22
-- ioBroker js-controller >= 7.2.2
-- **ioBroker Admin >= 8.0.11** — the adapter uses the admin's central credential storage
+- ioBroker js-controller >= 8.0.2
+- **ioBroker Admin >= 8.3.31** — the adapter uses the admin's central credential storage
 
 > The adapter CANNOT be installed via GitHub: The adapter must be installed via the ioBroker repository (stable or latest).
 
@@ -168,6 +168,7 @@ so instead of pretending to be connected; signing in again is all it takes.
 ### **WORK IN PROGRESS**
 
 - New: Two settings decide what happens to a datapoint the adapter no longer needs when you record it or another adapter uses it — whether it is deleted, and whether its recorded values go as well
+- Changed: Needs js-controller 8.0.2 and Admin 8.3.31 or newer
 - Fixed: After a provider throttled one account, a second account of the same provider or a new sign-in kept asking it — now everything waits until the pause is over
 - Fixed: A ChatGPT sign-in no longer breaks off when OpenAI throttles while you are entering the code
 - Fixed: ChatGPT and Google showed a reset time that moved along with the clock although nothing had been used — it now stays empty until the window starts

@@ -30,8 +30,8 @@ bitte über ein Issue, wenn etwas nicht stimmt.
 ## Voraussetzungen
 
 - Node.js >= 22
-- ioBroker js-controller >= 7.2.2
-- **ioBroker Admin >= 8.0.11** — der Adapter liest API-Schlüssel aus dem zentralen
+- ioBroker js-controller >= 8.0.2
+- **ioBroker Admin >= 8.3.31** — der Adapter liest API-Schlüssel aus dem zentralen
   Zugangsdaten-Speicher des Admin, statt sie noch einmal abzufragen
 
 ---

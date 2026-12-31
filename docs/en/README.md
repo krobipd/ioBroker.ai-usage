@@ -30,8 +30,8 @@ looks wrong.
 ## Requirements
 
 - Node.js >= 22
-- ioBroker js-controller >= 7.2.2
-- **ioBroker Admin >= 8.0.11** — the adapter reads API keys from the admin's central
+- ioBroker js-controller >= 8.0.2
+- **ioBroker Admin >= 8.3.31** — the adapter reads API keys from the admin's central
   credential storage instead of asking for them again
 
 ---
