@@ -215,6 +215,8 @@ export interface FetchErrorDetails {
   status?: number;
   /** How long the provider asked us to wait (`Retry-After`), in ms. */
   retryAfterMs?: number;
+  /** True when no request was sent, because the host is still being left alone after a throttle. */
+  held?: boolean;
 }
 
 /** A typed fetch failure. */
@@ -223,6 +225,8 @@ export class FetchError extends Error {
   public readonly status?: number;
   /** The provider's own wait request, where it sent one (see {@link FetchErrorDetails.retryAfterMs}). */
   public readonly retryAfterMs?: number;
+  /** Whether the request was never sent (see {@link FetchErrorDetails.held}). */
+  public readonly held: boolean;
 
   /**
    * @param kind the failure class
@@ -238,6 +242,7 @@ export class FetchError extends Error {
     this.name = "FetchError";
     this.status = details.status;
     this.retryAfterMs = details.retryAfterMs;
+    this.held = details.held === true;
   }
 }
 

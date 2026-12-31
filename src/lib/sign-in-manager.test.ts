@@ -437,3 +437,54 @@ describe("what the settings page is told", () => {
     expect(await manager.state("claude-sub")).toMatchObject({ status: "awaiting-paste", url: started.url });
   });
 });
+
+describe("a throttle during the device-code flow", () => {
+  /**
+   * A started ChatGPT sign-in whose next poll is throttled.
+   *
+   * @param retryAfterMs the wait the throttle names
+   * @returns the harness and the manager after that poll
+   */
+  async function throttledPoll(retryAfterMs: number): Promise<{ h: Harness; manager: SignInManager }> {
+    const h = makeHarness();
+    const manager = new SignInManager(h.deps);
+    h.answers.push({ device_auth_id: "d-1", user_code: "C", interval: "5" }, () => {
+      throw new FetchError("rate-limit", "Throttled by the provider", { retryAfterMs });
+    });
+    await manager.start("chatgpt-sub");
+    await h.tick();
+    return { h, manager };
+  }
+
+  test("the code stays valid and the sign-in finishes after the pause", async () => {
+    const { h, manager } = await throttledPoll(2 * 60_000);
+    expect(await manager.state("chatgpt-sub")).toMatchObject({ status: "awaiting-device", userCode: "C" });
+    h.answers.push(
+      { authorization_code: "c", code_verifier: "v" },
+      { access_token: "at", refresh_token: "rt", expires_in: 3600 },
+    );
+    await h.tick();
+    expect(h.signedIn).toEqual(["chatgpt-sub"]);
+  });
+
+  test("a pause longer than the code lives ends the attempt and says why", async () => {
+    const { h, manager } = await throttledPoll(60 * 60_000);
+    expect(h.intervals()).toBe(0);
+    expect(await manager.state("chatgpt-sub")).toMatchObject({ status: "failed", reason: "Throttled by the provider" });
+  });
+
+  test("a throttle on the redemption ends it: the code is spent", async () => {
+    const h = makeHarness();
+    const manager = new SignInManager(h.deps);
+    h.answers.push(
+      { device_auth_id: "d-1", user_code: "C", interval: "5" },
+      { authorization_code: "c", code_verifier: "v" },
+      () => {
+        throw new FetchError("rate-limit", "Throttled by the provider", { retryAfterMs: 1000 });
+      },
+    );
+    await manager.start("chatgpt-sub");
+    await h.tick();
+    expect(await manager.state("chatgpt-sub")).toMatchObject({ status: "failed" });
+  });
+});

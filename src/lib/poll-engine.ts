@@ -910,11 +910,19 @@ export class PollEngine {
       runtime.failCount = 0;
       runtime.serviceOnline = true;
       runtime.state = "rate-limited";
-      // The provider's own wait wins when it asks for longer than our backoff.
-      const waitMs = Math.max(runtime.backoffMs, error.retryAfterMs ?? 0);
-      const minutes = Math.max(1, Math.round(waitMs / 60000));
+      // The provider's own wait wins when it asks for longer than our backoff, and it
+      // runs from its answer — our backoff runs from the start of the round. A host
+      // that was not even asked, because another request had been throttled there,
+      // says nothing about this account: it waits for the host, without a backoff.
+      const now = this.deps.now();
+      const own = error.held ? 0 : roundStart + runtime.backoffMs;
+      runtime.skipUntil = Math.max(own, now + (error.retryAfterMs ?? 0));
+      const minutes = Math.max(1, Math.round((runtime.skipUntil - now) / 60000));
       runtime.error = `Throttled by the provider — retrying in about ${minutes} min, last values kept`;
-      runtime.skipUntil = roundStart + waitMs;
+      if (error.held) {
+        this.deps.log.debug(`${config.name}: not asked — ${message}`);
+        return;
+      }
       this.logFailure(
         runtime,
         "rate-limit",

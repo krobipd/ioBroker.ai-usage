@@ -2121,3 +2121,79 @@ describe("each stop check on its own, and the key swap of an armed account", () 
     expect(h.states.get("k.limits.week.percent")).toBe(20);
   });
 });
+
+describe("a host another request was throttled on", () => {
+  /**
+   * What `http.ts` throws without sending anything.
+   *
+   * @param waitMs how long the host is still held
+   * @returns a provider step that throws it
+   */
+  function heldFor(waitMs: number): () => never {
+    return () => {
+      throw new FetchError("rate-limit", "Throttled by the provider", { retryAfterMs: waitMs, held: true });
+    };
+  }
+
+  test("the account waits for the host and builds up no backoff of its own", async () => {
+    const h = makeHarness();
+    const provider = scriptedProvider([heldFor(4 * 60_000), heldFor(4 * 60_000), planWindow(10)]);
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    for (let round = 0; round < 3; round++) {
+      await h.tick();
+      expect(provider.fetches).toBe(round + 1);
+      h.clock.now += 5 * 60_000;
+    }
+    expect(h.states.get("a.limits.week.percent")).toBe(10);
+  });
+
+  test("the account says so in its datapoint; the warning belongs to the throttled one", async () => {
+    const h = makeHarness();
+    const provider = scriptedProvider([heldFor(4 * 60_000), planWindow(10)]);
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    await h.tick();
+    expect(String(h.states.get("a.info.error"))).toContain("about 4 min");
+    expect(h.warnings).toEqual([]);
+  });
+
+  test("a new sign-in does not cut the pause short", async () => {
+    const h = makeHarness();
+    const provider = scriptedProvider([heldFor(30 * 60_000), heldFor(29 * 60_000), planWindow(10)]);
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    await h.tick();
+    await engine.pollNow("a");
+    h.clock.now += 5 * 60_000;
+    await h.tick();
+    expect(provider.fetches).toBe(2);
+    expect(String(h.states.get("a.info.error"))).toContain("Throttled");
+  });
+
+  test("a wait the provider named runs from its answer, not from the start of the round", async () => {
+    const h = makeHarness();
+    let calls = 0;
+    const provider: UsageProvider = {
+      kind: "openrouter",
+      fetch: (): Promise<UsageSnapshot> => {
+        calls++;
+        if (calls === 1) {
+          h.clock.now += 9000;
+          throw new FetchError("rate-limit", "429", { status: 429, retryAfterMs: 20 * 60_000 });
+        }
+        return Promise.resolve(planWindow(10));
+      },
+    };
+    const engine = new PollEngine([account({ id: "a", name: "A" })], new Map([["a", provider]]), 300, h.deps);
+    await engine.start();
+    const roundStart = h.clock.now;
+    await h.tick();
+    h.clock.now = roundStart + 20 * 60_000;
+    await h.tick();
+    expect(calls).toBe(1);
+    h.clock.now = roundStart + 9000 + 20 * 60_000;
+    await h.tick();
+    expect(calls).toBe(2);
+  });
+});

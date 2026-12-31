@@ -1,5 +1,5 @@
 import { FetchError } from "./provider";
-import { getJson, postForm, postJson, retryAfterMs } from "./http";
+import { getJson, hostPause, postForm, postJson, retryAfterMs } from "./http";
 
 /**
  * `http.ts` is the ONLY module that calls the global `fetch` directly — every other
@@ -99,6 +99,7 @@ async function kindOf(call: () => Promise<unknown>): Promise<string> {
 }
 
 afterEach(() => {
+  hostPause.clear();
   vi.unstubAllGlobals();
 });
 
@@ -119,6 +120,7 @@ describe("failure classification", () => {
     // The ChatGPT device-code poll reads a 404 as "not confirmed yet" — the class
     // alone (`service`) cannot say that.
     for (const status of [401, 403, 404, 429, 500]) {
+      hostPause.clear();
       respondWith(status);
       const error = await getJson("https://example.invalid/x", {}).catch((e: unknown) => e);
       expect((error as FetchError).status).toBe(status);
@@ -283,6 +285,7 @@ describe("the provider's own words reach the error text", () => {
   test("the status still decides the class — the body only decorates", async () => {
     respondWith(429, { error: { message: "rate limit exceeded" } });
     expect(await kindOf(() => getJson("https://x/y", {}))).toBe("rate-limit");
+    hostPause.clear();
     respondWith(503, { message: "upstream unavailable" });
     expect(await kindOf(() => getJson("https://x/y", {}))).toBe("service");
     expect(await messageOf(() => getJson("https://x/y", {}))).toBe("HTTP 503 — upstream unavailable");
@@ -319,5 +322,65 @@ describe("the provider's own words reach the error text", () => {
     const padding = "y".repeat(1024 * 1024);
     respondWithText(200, JSON.stringify({ padding }));
     expect(await getJson("https://x/y", {})).toEqual({ padding });
+  });
+});
+
+describe("a throttled host is left alone by everyone", () => {
+  /**
+   * A stubbed `fetch` that throttles its first call and answers every later one.
+   *
+   * @param headers the headers of the 429
+   * @returns the mock function
+   */
+  function throttleOnce(headers: Record<string, string> = {}): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        fetchMock.mock.calls.length === 1
+          ? new Response("{}", { status: 429, headers })
+          : new Response("{}", { status: 200 }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  test("a second account, a sign-in and a token refresh on that host send nothing", async () => {
+    const fetchMock = throttleOnce({ "Retry-After": "97" });
+    await getJson("https://host.example/usage", {}).catch(() => undefined);
+    const calls = [
+      (): Promise<unknown> => getJson("https://host.example/usage", { Authorization: "Bearer other" }),
+      (): Promise<unknown> => postJson("https://host.example/deviceauth", {}),
+      (): Promise<unknown> => postForm("https://host.example/token", { code: "c" }, { authOn400: true }),
+    ];
+    for (const call of calls) {
+      const error = (await call().catch((e: unknown) => e)) as FetchError;
+      expect(error.kind).toBe("rate-limit");
+      expect(error.held).toBe(true);
+      expect(error.retryAfterMs).toBeGreaterThan(90_000);
+      expect(error.message).toContain("about 2 min");
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("another host is asked as usual", async () => {
+    const fetchMock = throttleOnce();
+    await getJson("https://host.example/usage", {}).catch(() => undefined);
+    await expect(getJson("https://elsewhere.example/usage", {})).resolves.toEqual({});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("the host is asked again once the named wait is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const fetchMock = throttleOnce({ "Retry-After": "97" });
+      await getJson("https://host.example/usage", {}).catch(() => undefined);
+      vi.setSystemTime(Date.now() + 96_000);
+      expect(await kindOf(() => getJson("https://host.example/usage", {}))).toBe("rate-limit");
+      vi.setSystemTime(Date.now() + 1000);
+      await expect(getJson("https://host.example/usage", {})).resolves.toEqual({});
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

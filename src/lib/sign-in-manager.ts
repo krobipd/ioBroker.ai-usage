@@ -1,7 +1,7 @@
 import { errorText } from "./error-text";
 import type { FormPost, JsonPost } from "./http";
 import { PROVIDER_LABELS, SIGN_IN_FLOWS, SIGN_IN_WINDOW_MS, attemptExpired, type SignInState } from "./sign-in";
-import type { TokenSet, TokenStore } from "./provider";
+import { FetchError, type TokenSet, type TokenStore } from "./provider";
 import { buildAuthorizeUrl, exchangeCode, generatePkce, type PkcePair } from "./providers/claude-auth";
 import {
   CHATGPT_OAUTH,
@@ -294,6 +294,8 @@ export class SignInManager {
         return;
       }
       this.polling.add(provider);
+      // From the redemption on nothing can be repeated: the code is spent.
+      let redeeming = false;
       try {
         if (attemptExpired(start.expiresAt, this.deps.now())) {
           this.stopPoller(provider);
@@ -304,6 +306,7 @@ export class SignInManager {
         const result = await pollDeviceCode(start, this.deps.postJson);
         if (result.status === "ready" && current()) {
           this.stopPoller(provider);
+          redeeming = true;
           const tokens = await exchangeDeviceCode(
             result.code,
             result.codeVerifier,
@@ -315,6 +318,17 @@ export class SignInManager {
           }
         }
       } catch (e) {
+        if (
+          e instanceof FetchError &&
+          e.kind === "rate-limit" &&
+          !redeeming &&
+          this.deps.now() + (e.retryAfterMs ?? 0) < start.expiresAt
+        ) {
+          // A throttle is a WAIT as well: the code the user is typing stays valid, and
+          // while the host is held a tick costs no request. Ending the attempt here
+          // threw away a sign-in the user was about to confirm.
+          return;
+        }
         if (current()) {
           this.stopPoller(provider);
           this.attempts.delete(provider);

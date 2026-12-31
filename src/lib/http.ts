@@ -1,4 +1,5 @@
 import { errorText } from "./error-text";
+import { HostPause } from "./host-pause";
 import { FetchError } from "./provider";
 
 /** Per-request timeout (ms). */
@@ -57,6 +58,13 @@ async function readCappedText(response: Response): Promise<string> {
   return text + decoder.decode();
 }
 
+/**
+ * The throttled hosts. One for the whole process and not one per account: every
+ * request of the adapter — usage query, token refresh, sign-in — passes through
+ * {@link request}, so nothing can ask a host that is being left alone.
+ */
+export const hostPause = new HostPause();
+
 /** The JSON-GET seam the provider modules use — injectable for tests. */
 export type JsonFetch = (url: string, headers: Record<string, string>) => Promise<unknown>;
 
@@ -91,17 +99,35 @@ export type FormPost = (url: string, form: Record<string, string>, options?: Pos
  * connection, DNS failure, timeout — a network error. The poll engine turns that
  * split into "the AI service is down" versus "this host has no connection".
  *
+ * A host that throttled any request is not asked again before its pause is over
+ * ({@link HostPause}); the call then fails as a rate limit without a request.
+ *
  * @param url the request URL
  * @param init the request options (method, headers, body)
  * @param authOn400 true when a 400 means a rejected grant rather than a service fault
  * @returns the parsed JSON body
  */
 async function request(url: string, init: RequestInit, authOn400 = false): Promise<unknown> {
+  const startedAt = Date.now();
+  const held = hostPause.remaining(url, startedAt);
+  if (held > 0) {
+    throw new FetchError(
+      "rate-limit",
+      `Throttled by the provider — the next request is possible in about ${Math.ceil(held / 60000)} min`,
+      { retryAfterMs: held, held: true },
+    );
+  }
   let response: Response;
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   } catch (e) {
     throw new FetchError("network", errorText(e));
+  }
+  const waitMs = retryAfterMs(response.headers.get("retry-after"), Date.now());
+  if (response.status === 429) {
+    hostPause.refused(url, startedAt, Date.now(), waitMs);
+  } else {
+    hostPause.answered(url, startedAt);
   }
   if (!response.ok) {
     // The status alone reaches the user as `info.error`, and "HTTP 401" tells them
@@ -119,7 +145,7 @@ async function request(url: string, init: RequestInit, authOn400 = false): Promi
     if (status === 429) {
       throw new FetchError("rate-limit", `HTTP 429${detail}`, {
         status,
-        retryAfterMs: retryAfterMs(response.headers.get("retry-after"), Date.now()),
+        retryAfterMs: waitMs,
       });
     }
     // 5xx = the service answered and is broken; anything else unexpected is treated
