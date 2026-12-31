@@ -190,6 +190,12 @@ export interface UsageSnapshot {
    * reason to create one — providers also send null for windows the account never had.
    */
   emptyWindows?: string[];
+  /**
+   * Why the provider stopped the whole account, where no plan-wide window with a value
+   * carries that (`LimitWindow.lockedReason`) — a workspace seat without an allowance
+   * of its own has none. Feeds `limitReached` exactly like a closed window.
+   */
+  lockedReason?: string;
   /** Granted budget. */
   credits?: CreditInfo;
   /** Real money spent. */

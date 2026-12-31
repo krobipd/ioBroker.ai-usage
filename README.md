@@ -169,6 +169,7 @@ so instead of pretending to be connected; signing in again is all it takes.
 - Fixed: A ChatGPT sign-in no longer breaks off when OpenAI throttles while you are entering the code
 - Fixed: ChatGPT and Google showed a reset time that moved along with the clock although nothing had been used — it now stays empty until the window starts
 - Fixed: A limit nobody is using right now, such as Claude's session, lost its datapoints until the next use — they now stay and are empty
+- Fixed: A ChatGPT account that OpenAI stopped without reporting any limit window did not show `limitReached`
 - Improved: The log says once when Google's shared limits or the ChatGPT reset credits can no longer be read, and when they are back
 
 ### 0.16.0 (2026-09-25) — stable

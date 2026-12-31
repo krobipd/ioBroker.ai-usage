@@ -50,6 +50,7 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
   const limits: LimitWindow[] = [];
   const seen = new Set<string>();
   const withoutValue: string[] = [];
+  let lockWithoutValue: string | undefined;
   const push = (
     name: string,
     label: string,
@@ -71,6 +72,9 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
     }
     if (value === undefined) {
       withoutValue.push(id);
+      if (!scoped && typeof lockedReason === "string" && lockedReason) {
+        lockWithoutValue = lockedReason;
+      }
       return;
     }
     seen.add(id);
@@ -190,6 +194,10 @@ export function parseClaudeUsage(body: unknown): UsageSnapshot {
   const snapshot: UsageSnapshot = {};
   if (limits.length > 0) {
     snapshot.limits = limits;
+  }
+  // A closed window without a value is no window in the tree, but still a closed one.
+  if (lockWithoutValue && !limits.some(window => !window.scoped && window.lockedReason)) {
+    snapshot.lockedReason = lockWithoutValue;
   }
   const emptyWindows = emptyWindowNames(withoutValue, limits);
   if (emptyWindows) {

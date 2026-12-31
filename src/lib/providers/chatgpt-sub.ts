@@ -225,6 +225,11 @@ export function parseChatgptUsage(body: unknown, nowMs: number = Date.now()): Us
   if (limits.length) {
     snapshot.limits = limits;
   }
+  // The plan's stop signal hangs on the plan-wide windows; without one it was lost and
+  // a stopped account read as free (decision 90).
+  if (planLock && !session && !week) {
+    snapshot.lockedReason = planLock;
+  }
   const emptyWindows = emptyWindowNames(withoutValue, limits);
   if (emptyWindows) {
     snapshot.emptyWindows = emptyWindows;

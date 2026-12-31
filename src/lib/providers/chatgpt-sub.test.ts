@@ -563,3 +563,34 @@ describe("a window ChatGPT names without a value", () => {
     expect(snapshot.emptyWindows).toEqual(["spark-session", "other-session", "other-week"]);
   });
 });
+
+describe("a stop signal without a plan-wide window to carry it", () => {
+  test.each([
+    ["no window named", { rate_limit: {}, spend_control: { reached: true } }, "spend control limit reached"],
+    ["the block is null", { rate_limit: null, spend_control: { reached: true } }, "spend control limit reached"],
+    [
+      "both windows null",
+      { rate_limit: { primary_window: null, secondary_window: null, allowed: false } },
+      "usage limit reached",
+    ],
+    [
+      "only a model has windows",
+      {
+        rate_limit: null,
+        rate_limit_reached_type: "workspace_member_credits_depleted",
+        additional_rate_limits: [{ metered_feature: "spark", rate_limit: { primary_window: { used_percent: 1 } } }],
+      },
+      "workspace member credits depleted",
+    ],
+  ])("%s: the account carries it", (_name, body, reason) => {
+    expect(parseChatgptUsage(body).lockedReason).toBe(reason);
+  });
+
+  test("with a window the window carries it, without a stop nothing does", () => {
+    const window = { used_percent: 1 };
+    const carried = parseChatgptUsage({ rate_limit: { primary_window: window }, spend_control: { reached: true } });
+    expect(carried.limits?.[0].lockedReason).toBe("spend control limit reached");
+    expect(carried.lockedReason).toBeUndefined();
+    expect(parseChatgptUsage({ rate_limit: null }).lockedReason).toBeUndefined();
+  });
+});

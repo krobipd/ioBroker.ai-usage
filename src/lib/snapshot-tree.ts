@@ -508,7 +508,8 @@ export function limitingWindow(snapshot: UsageSnapshot): LimitDriver | undefined
 }
 
 /**
- * Every plan-wide window the provider has CLOSED, with its reason.
+ * Every plan-wide window the provider has CLOSED, with its reason — and the account
+ * itself, where it was stopped without a window to say so.
  *
  * A closed window is the provider stating that this account cannot go on — the
  * fact `limitReached` is supposed to carry, which the adapter otherwise infers
@@ -519,9 +520,10 @@ export function limitingWindow(snapshot: UsageSnapshot): LimitDriver | undefined
  * @returns label and reason per locked window
  */
 export function lockedWindows(snapshot: UsageSnapshot): { label: string; reason: string }[] {
-  return (snapshot.limits ?? [])
+  const windows = (snapshot.limits ?? [])
     .filter(limit => !limit.scoped && limit.lockedReason)
     .map(limit => ({ label: limit.label, reason: limit.lockedReason as string }));
+  return snapshot.lockedReason ? [...windows, { label: "the account", reason: snapshot.lockedReason }] : windows;
 }
 
 /**

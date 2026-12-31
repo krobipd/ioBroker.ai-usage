@@ -499,4 +499,14 @@ describe("a window the provider names without a value", () => {
     const { five_hour: _gone, ...rest } = RECORDED;
     expect(parseClaudeUsage(rest).emptyWindows).toBeUndefined();
   });
+
+  test("the reason a window is closed survives when that window has no value", () => {
+    const closed = { utilization: null, resets_at: null, locked_reason: "over_limit" };
+    const snapshot = parseClaudeUsage({ ...RECORDED, five_hour: closed });
+    expect(snapshot.emptyWindows).toEqual(["session"]);
+    expect(snapshot.lockedReason).toBe("over_limit");
+    const valued = parseClaudeUsage({ ...RECORDED, five_hour: { ...closed, utilization: 42 } });
+    expect(valued.lockedReason).toBeUndefined();
+    expect(valued.limits?.find(window => window.name === "session")?.lockedReason).toBe("over_limit");
+  });
 });
