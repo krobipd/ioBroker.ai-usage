@@ -2317,10 +2317,33 @@ describe("a window the provider names without a value", () => {
 
   test("with every window empty nothing is removed and nothing keeps its old number", async () => {
     const h = makeHarness();
-    await run(h, [{ limits: [session, week] }, { emptyWindows: ["session"] }]);
+    const fable = { name: "Fable", labelKey: "nameWindowModelWeek", label: "Week (Fable)", percent: 77, scoped: true };
+    // Fable is not named at all — but an answer without one value removes nothing.
+    await run(h, [{ limits: [session, week, fable] }, { emptyWindows: ["session", "week"] }]);
     expect(h.deleted).toEqual([]);
-    expect(h.states.get("a.limits.session.percent")).toBeNull();
+    for (const name of ["session", "week", "Fable"]) {
+      expect([name, h.states.get(`a.limits.${name}.percent`), h.states.get(`a.limits.${name}.active`)]).toEqual([
+        name,
+        null,
+        false,
+      ]);
+    }
     expect(h.states.get("a.warning")).toBe(false);
+  });
+
+  test("an answer that says nothing about windows leaves every number as it is", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [session, week] }, {}]);
+    expect(h.deleted).toEqual([]);
+    expect(h.states.get("a.limits.week.percent")).toBe(10);
+  });
+
+  test("a stop the provider reports without a window reaches the account and the totals", async () => {
+    const h = makeHarness();
+    await run(h, [{ limits: [week] }, { lockedReason: "spend control limit reached" }]);
+    expect(h.states.get("a.limitReached")).toBe(true);
+    expect(h.states.get("total.limitReached")).toBe(true);
+    expect(h.warnings).toEqual(["A: the account is locked by the provider — spend control limit reached"]);
   });
 
   test("a round that says nothing about windows does not make the adapter forget them", async () => {

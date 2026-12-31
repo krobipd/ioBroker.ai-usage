@@ -822,7 +822,11 @@ export class PollEngine {
     reported: readonly string[],
     emptyWindows: readonly string[],
   ): string[] {
-    const prefixes = emptyWindows.map(name => `${accountId}.limits.${name}.`);
+    // With a value nowhere the answer removes no window (`orphanObjectIds`), so one it
+    // did not even name would keep its old number: then every window is emptied.
+    const branch = `${accountId}.limits.`;
+    const noneHasValue = emptyWindows.length > 0 && !reported.some(id => id.startsWith(branch));
+    const prefixes = noneHasValue ? [branch] : emptyWindows.map(name => `${branch}${name}.`);
     const ids = known.filter(id => prefixes.some(prefix => id.startsWith(prefix)) && !reported.includes(id));
     for (const id of ids) {
       // Through the changed-write: it stays empty for hours, that is no new measurement.
