@@ -2,7 +2,7 @@ import * as utils from "@iobroker/adapter-core";
 import { Credentials } from "@iobroker/adapter-core";
 import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { errorText } from "./lib/error-text";
+import { errText } from "./lib/err-text";
 import { getJson, postForm, postJson } from "./lib/http";
 import { loadCatalogue, tName } from "./lib/i18n";
 import { PollEngine } from "./lib/poll-engine";
@@ -20,6 +20,7 @@ import { claudeSubProvider } from "./lib/providers/claude-sub";
 import { chatgptSubProvider } from "./lib/providers/chatgpt-sub";
 import { geminiSubProvider } from "./lib/providers/gemini-sub";
 import type { LogOnceLogger } from "./lib/log-once";
+import { removeObject } from "./lib/object-removal";
 import { anthropicApiProvider } from "./lib/providers/anthropic-api";
 import { deepSeekProvider } from "./lib/providers/deepseek";
 import { openAiProvider } from "./lib/providers/openai";
@@ -125,7 +126,7 @@ export class AiUsageAdapter extends utils.Adapter {
         // and a first query that has to wait for a provider can take up to the full
         // request timeout. The values arrive a moment later on their own.
         void this.engine?.pollNow(id).catch(e => {
-          this.log.debug(`First query after sign-in failed: ${errorText(e)}`);
+          this.log.debug(`First query after sign-in failed: ${errText(e)}`);
         });
       },
       onSignedOut: provider => {
@@ -139,7 +140,7 @@ export class AiUsageAdapter extends utils.Adapter {
         // `limitReached` standing for up to an hour after the settings page already
         // said "signed out" (decision 82).
         void this.engine?.pollNow(id).catch(e => {
-          this.log.debug(`Query after sign-out failed: ${errorText(e)}`);
+          this.log.debug(`Query after sign-out failed: ${errText(e)}`);
         });
       },
     });
@@ -175,7 +176,7 @@ export class AiUsageAdapter extends utils.Adapter {
           this.respond(obj, { error: `Unknown command: ${obj.command}` });
       }
     } catch (e) {
-      this.log.error(`onMessage failed: ${errorText(e)}`);
+      this.log.error(`onMessage failed: ${errText(e)}`);
       this.respond(obj, { error: "internal error — see log" });
     }
   }
@@ -318,7 +319,7 @@ export class AiUsageAdapter extends utils.Adapter {
         } catch (e) {
           // Best effort by design: the fresh tokens are usable, the next refresh
           // writes again. De-duplicated on the CATEGORY, not on the message.
-          const message = errorText(e);
+          const message = errText(e);
           const label = PROVIDER_LABELS[provider] ?? provider;
           if (writeFailed) {
             this.log.debug(`${label}: the refreshed tokens still cannot be stored (${message})`);
@@ -346,7 +347,7 @@ export class AiUsageAdapter extends utils.Adapter {
           }
           const label = PROVIDER_LABELS[provider] ?? provider;
           this.log.warn(
-            `${label}: the stored sign-in could not be deleted (${errorText(e)}) — it returns after a restart`,
+            `${label}: the stored sign-in could not be deleted (${errText(e)}) — it returns after a restart`,
           );
           throw e;
         }
@@ -391,7 +392,7 @@ export class AiUsageAdapter extends utils.Adapter {
         this.log.debug(`Narrowed the stored sign-in ${file} to owner-only access`);
       }
     } catch (e) {
-      this.log.debug(`Could not check the access mode of ${file}: ${errorText(e)}`);
+      this.log.debug(`Could not check the access mode of ${file}: ${errText(e)}`);
     }
   }
 
@@ -413,7 +414,7 @@ export class AiUsageAdapter extends utils.Adapter {
       raw = await readFile(file, "utf8");
     } catch (e) {
       if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        this.log.warn(`${PROVIDER_LABELS[provider] ?? provider}: cannot open the stored sign-in (${errorText(e)})`);
+        this.log.warn(`${PROVIDER_LABELS[provider] ?? provider}: cannot open the stored sign-in (${errText(e)})`);
       }
       return null; // never signed in — the provider reports that no sign-in exists
     }
@@ -430,7 +431,7 @@ export class AiUsageAdapter extends utils.Adapter {
       };
     } catch (e) {
       this.log.warn(
-        `${PROVIDER_LABELS[provider] ?? provider}: the stored sign-in cannot be read (${errorText(
+        `${PROVIDER_LABELS[provider] ?? provider}: the stored sign-in cannot be read (${errText(
           e,
         )}) — sign in again in the instance settings`,
       );
@@ -496,7 +497,7 @@ export class AiUsageAdapter extends utils.Adapter {
       await this.extendForeignObjectAsync(id, { common: { supportedMessages: null } });
       return true;
     } catch (e) {
-      this.log.debug(`Could not check the instance object: ${errorText(e)}`);
+      this.log.debug(`Could not check the instance object: ${errText(e)}`);
       return false;
     }
   }
@@ -522,7 +523,7 @@ export class AiUsageAdapter extends utils.Adapter {
       const count = loadCatalogue(this.i18nRoot());
       this.log.debug(`Object name catalogue loaded (${count} entries)`);
     } catch (e) {
-      this.log.warn(`Object names fall back to their keys — the translations could not be read (${errorText(e)})`);
+      this.log.warn(`Object names fall back to their keys — the translations could not be read (${errText(e)})`);
     }
   }
 
@@ -558,7 +559,7 @@ export class AiUsageAdapter extends utils.Adapter {
       });
     } catch (e) {
       // A failure here costs a name, never the startup.
-      this.log.debug(`Could not refresh the manifest objects: ${errorText(e)}`);
+      this.log.debug(`Could not refresh the manifest objects: ${errText(e)}`);
     }
   }
 
@@ -649,10 +650,7 @@ export class AiUsageAdapter extends utils.Adapter {
             // as a failed sweep and tries again next round. Swallowed here, the engine
             // logged "removed" for an object that was still there and dropped it from
             // what it knew — the retry it promises never happened (decision 84).
-            await this.delObjectAsync(id, { recursive: true });
-            if (this.knownStateIds.delete(id)) {
-              this.removedStates++;
-            }
+            return this.removeOwn(id, true);
           },
           readState: async id => {
             const state = await this.getStateAsync(id).catch(() => null);
@@ -693,7 +691,7 @@ export class AiUsageAdapter extends utils.Adapter {
           notify: this.config.notifications
             ? (_account, message) =>
                 void this.registerNotification("ai-usage", "userActionRequired", message).catch(e =>
-                  this.log.debug(`Could not raise notification: ${errorText(e)}`),
+                  this.log.debug(`Could not raise notification: ${errText(e)}`),
                 )
             : undefined,
         },
@@ -709,7 +707,7 @@ export class AiUsageAdapter extends utils.Adapter {
       }
       this.log.info(`Monitoring ${providers.size} of ${accounts.length} AI account(s), polling every ${interval} s`);
     } catch (e) {
-      this.log.error(`Startup failed: ${errorText(e)}`);
+      this.log.error(`Startup failed: ${errText(e)}`);
     }
   }
 
@@ -733,7 +731,7 @@ export class AiUsageAdapter extends utils.Adapter {
         }
       }
     } catch (e) {
-      this.log.debug(`Could not snapshot existing objects: ${errorText(e)}`);
+      this.log.debug(`Could not snapshot existing objects: ${errText(e)}`);
     }
   }
 
@@ -881,7 +879,7 @@ export class AiUsageAdapter extends utils.Adapter {
       }
       return { key };
     } catch (e) {
-      const message = errorText(e);
+      const message = errText(e);
       warn(`${account.name}: cannot read credential ${account.credentialId} (${message})`);
       return { reason: `The selected key cannot be read — ${message}` };
     }
@@ -916,7 +914,7 @@ export class AiUsageAdapter extends utils.Adapter {
       try {
         await this.subscribeForeignObjectsAsync(account.credentialId);
       } catch (e) {
-        this.log.debug(`Could not follow ${account.credentialId}: ${errorText(e)}`);
+        this.log.debug(`Could not follow ${account.credentialId}: ${errText(e)}`);
       }
     }
   }
@@ -953,7 +951,7 @@ export class AiUsageAdapter extends utils.Adapter {
       }
       entry.key = obj ? (await this.resolveKey(entry.accounts[0], true)).key : undefined;
     } catch (e) {
-      this.log.error(`Reacting to a changed credential failed: ${errorText(e)}`);
+      this.log.error(`Reacting to a changed credential failed: ${errText(e)}`);
     }
   }
 
@@ -989,6 +987,30 @@ export class AiUsageAdapter extends utils.Adapter {
   }
 
   /**
+   * Remove an own object the way the user's two deletion options say.
+   *
+   * Counts what really went. A datapoint that stays because another adapter uses it is
+   * emptied: nothing updates it any more, and its last value would read as current.
+   *
+   * @param id the object id, relative to the instance
+   * @param recursive whether everything below it goes as well
+   * @returns whether all of it is gone
+   */
+  private async removeOwn(id: string, recursive: boolean): Promise<boolean> {
+    const relative = (full: string): string => full.substring(this.namespace.length + 1);
+    const { removed, kept, reasons } = await removeObject(this, id, { recursive });
+    for (const full of removed) {
+      if (this.knownStateIds.delete(relative(full))) {
+        this.removedStates++;
+      }
+    }
+    for (const full of reasons?.keys() ?? []) {
+      await this.setStateChangedAsync(relative(full), { val: null, ack: true });
+    }
+    return kept.length === 0;
+  }
+
+  /**
    * States that moved to a new path in 0.12.0.
    *
    * `available` (DeepSeek's "balance still covers calls") sat at the account root
@@ -1016,11 +1038,9 @@ export class AiUsageAdapter extends utils.Adapter {
           continue;
         }
         try {
-          await this.delObjectAsync(id);
-          this.knownStateIds.delete(id);
-          this.removedStates++;
+          await this.removeOwn(id, false);
         } catch (e) {
-          this.log.debug(`Could not remove ${id}: ${errorText(e)}`);
+          this.log.debug(`Could not remove ${id}: ${errText(e)}`);
         }
       }
     }
@@ -1050,16 +1070,11 @@ export class AiUsageAdapter extends utils.Adapter {
     // the datapoints were counted as removed before the deletion had even run —
     // the balance line reported what had not happened (decision 84).
     for (const root of roots) {
-      const ids = [...this.knownStateIds].filter(id => id === root || id.startsWith(`${root}.`));
       try {
         this.log.info(`Removing objects of no longer configured account "${root}"`);
-        await this.delObjectAsync(root, { recursive: true });
-        for (const id of ids) {
-          this.knownStateIds.delete(id);
-          this.removedStates++;
-        }
+        await this.removeOwn(root, true);
       } catch (e) {
-        this.log.warn(`Cleanup of the stale account "${root}" failed: ${errorText(e)}`);
+        this.log.warn(`Cleanup of the stale account "${root}" failed: ${errText(e)}`);
       }
     }
   }
@@ -1101,7 +1116,7 @@ export class AiUsageAdapter extends utils.Adapter {
         ...unsubscribed,
       ])
         .then(() => this.log.debug("Shutdown: final states written"))
-        .catch(e => this.log.debug(`Shutdown: final states rejected — ${errorText(e)}`))
+        .catch(e => this.log.debug(`Shutdown: final states rejected — ${errText(e)}`))
         .finally(callback);
     } catch {
       callback();

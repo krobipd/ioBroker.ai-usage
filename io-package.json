@@ -188,7 +188,9 @@
   "native": {
     "accounts": [],
     "pollInterval": 300,
-    "notifications": true
+    "notifications": true,
+    "deleteRecordedStates": true,
+    "deleteRecordedHistory": false
   },
   "instanceObjects": [
     {

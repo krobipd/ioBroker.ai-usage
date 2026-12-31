@@ -1,4 +1,4 @@
-import { errorText } from "./error-text";
+import { errText } from "./err-text";
 import { tName } from "./i18n";
 import type { AccountConfig } from "./pure-helpers";
 import { PROVIDER_LABELS } from "./sign-in";
@@ -96,8 +96,12 @@ const NO_CREDENTIAL_REASON = "No API key selected — pick one in the instance s
 export interface EngineDeps {
   /** Create or update an object. */
   upsertObject(def: ObjectDef): Promise<void>;
-  /** Delete an object and everything below it. */
-  deleteObject(id: string): Promise<void>;
+  /**
+   * Delete an object and everything below it, the way the user's deletion options say.
+   *
+   * @returns whether all of it is gone — a datapoint another adapter uses may stay
+   */
+  deleteObject(id: string): Promise<boolean>;
   /** Every state id that currently exists below `prefix` (relative to the instance). */
   listStateIds(prefix: string): Promise<string[]>;
   /**
@@ -368,7 +372,7 @@ export class PollEngine {
     } catch (e) {
       // The totals are written again after every poll; a missing object here costs
       // their values until the database takes them, never the polling itself.
-      this.deps.log.warn(`The totals could not be created — the object database rejected them (${errorText(e)})`);
+      this.deps.log.warn(`The totals could not be created — the object database rejected them (${errText(e)})`);
     }
     if (this.stopped) {
       return;
@@ -618,7 +622,7 @@ export class PollEngine {
       if (generation !== runtime.generation && isStaleAnswer(e)) {
         // The sign-in this round started with has just been replaced; its rejection
         // or throttle says nothing about the new one, which runs right after.
-        this.deps.log.debug(`${config.name}: dropped a stale answer from before the new sign-in (${errorText(e)})`);
+        this.deps.log.debug(`${config.name}: dropped a stale answer from before the new sign-in (${errText(e)})`);
         return;
       }
       this.handleFailure(runtime, e, roundStart);
@@ -790,13 +794,24 @@ export class PollEngine {
     const reported = this.zeroUnusedModels(known, delivered);
     const emptied = this.emptyWindowStates(runtime.config.id, known, reported, emptyWindows);
     const gone = orphanObjectIds(known, reported, [...runtime.staticIds, ...emptied]);
+    const kept: string[] = [];
     for (const id of gone) {
       if (this.stopped) {
         return;
       }
-      await this.deps.deleteObject(id);
+      // Children come first: a folder above a datapoint that stays has to stay as well,
+      // and asking again would make a recorder answer twice for the same values.
+      if (kept.some(child => child.startsWith(`${id}.`))) {
+        continue;
+      }
+      const removed = await this.deps.deleteObject(id);
       runtime.createdObjects.delete(id);
-      this.deps.log.info(`${runtime.config.name}: removed "${id}" — the provider no longer reports it`);
+      if (removed) {
+        this.deps.log.info(`${runtime.config.name}: removed "${id}" — the provider no longer reports it`);
+      } else {
+        // The removal itself names what stays, together with who uses it.
+        kept.push(id);
+      }
     }
     // Everything the account still has, not only what this round wrote: a round that
     // said nothing about the windows made the adapter forget them, and the next one
@@ -893,7 +908,7 @@ export class PollEngine {
    * @param error the thrown error
    */
   private handleStorageFailure(runtime: AccountRuntime, error: unknown): void {
-    const message = errorText(error);
+    const message = errText(error);
     runtime.state = "storage-error";
     runtime.error = `Values fetched but not stored — the object database rejected the write (${message})`;
     if (runtime.storageFailed) {
@@ -920,7 +935,7 @@ export class PollEngine {
    * @param error the thrown error
    */
   private handleSweepFailure(runtime: AccountRuntime, error: unknown): void {
-    const message = errorText(error);
+    const message = errText(error);
     if (runtime.sweepFailed) {
       this.deps.log.debug(`${runtime.config.name}: the cleanup of vanished entries still fails (${message})`);
       return;
@@ -947,7 +962,7 @@ export class PollEngine {
    */
   private handleFailure(runtime: AccountRuntime, error: unknown, roundStart: number): void {
     const { config } = runtime;
-    const message = errorText(error);
+    const message = errText(error);
     if (error instanceof FetchError && error.kind === "no-credentials") {
       // Nobody has signed in yet, or the key is gone. That is not a rejected
       // sign-in: no notification, no warning, and the settings page keeps
@@ -1152,7 +1167,7 @@ export class PollEngine {
     } catch (e) {
       // Dropped with `void` by the caller: a rejection here would be unhandled and
       // end the instance. The states database going down is logged, not fatal.
-      this.deps.log.debug(`${config.name}: could not write the status (${errorText(e)})`);
+      this.deps.log.debug(`${config.name}: could not write the status (${errText(e)})`);
     }
   }
 
@@ -1206,7 +1221,7 @@ export class PollEngine {
       await this.createAccountSkeleton(runtime);
       runtime.skeletonReady = !this.stopped;
     } catch (e) {
-      const message = errorText(e);
+      const message = errText(e);
       if (runtime.storageFailed) {
         this.deps.log.debug(`${runtime.config.name}: the account's objects still cannot be created (${message})`);
         return;
@@ -1365,7 +1380,7 @@ export class PollEngine {
       // while the account's own datapoint still said true.
       runtime.status.limitReachedSeed = (await this.deps.readState(`${config.id}.limitReached`)) === true;
     } catch (e) {
-      this.deps.log.debug(`${config.name}: could not read the previous warning state (${errorText(e)})`);
+      this.deps.log.debug(`${config.name}: could not read the previous warning state (${errText(e)})`);
     }
   }
 

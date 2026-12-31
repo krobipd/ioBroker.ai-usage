@@ -1,4 +1,4 @@
-import { errorText } from "../error-text";
+import { errText } from "../err-text";
 import { withAuthRetry } from "./auth-retry";
 import {
   FetchError,
@@ -381,7 +381,7 @@ export function geminiSubProvider(
               if (e instanceof FetchError && e.kind === "auth" && e.status === 403) {
                 throw new FetchError(
                   "service",
-                  `Google does not permit the quota query for this account — ${errorText(e)}`,
+                  `Google does not permit the quota query for this account — ${errText(e)}`,
                   {
                     status: 403,
                   },

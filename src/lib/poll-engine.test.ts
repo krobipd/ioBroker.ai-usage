@@ -108,7 +108,7 @@ function makeHarness(): Harness {
     },
     deleteObject: id => {
       deleted.push(id);
-      return Promise.resolve();
+      return Promise.resolve(true);
     },
     listStateIds: () => {
       if (control.rejectListStateIds) {
@@ -2065,10 +2065,34 @@ describe("each stop check on its own, and the key swap of an armed account", () 
     h.deps.deleteObject = id => {
       h.deleted.push(id);
       engine.stop();
-      return Promise.resolve();
+      return Promise.resolve(true);
     };
     await h.tick();
     expect(h.deleted).toHaveLength(1);
+  });
+
+  test("a datapoint the user keeps is not reported as removed, and asked for only once", async () => {
+    const h = makeHarness();
+    h.existing.push("a.limits.old1.percent", "a.limits.old2.percent");
+    h.deps.deleteObject = id => {
+      h.deleted.push(id);
+      return Promise.resolve(id !== "a.limits.old1.percent");
+    };
+    const engine = new PollEngine(
+      [account({ id: "a", name: "A" })],
+      new Map([["a", scriptedProvider([planWindow(10), planWindow(11)])]]),
+      300,
+      h.deps,
+    );
+    await engine.start();
+    await h.tick();
+    await h.tick();
+    engine.stop();
+    // The folder of the kept one is left alone, the other window goes whole.
+    expect(h.deleted).toEqual(["a.limits.old1.percent", "a.limits.old2.percent", "a.limits.old2"]);
+    const removed = h.infos.filter(line => line.includes("no longer reports it"));
+    expect(removed).toHaveLength(2);
+    expect(removed.every(line => line.includes("a.limits.old2"))).toBe(true);
   });
 
   test("a shutdown while the totals are created arms no timer", async () => {

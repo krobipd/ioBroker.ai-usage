@@ -84,6 +84,15 @@ vi.mock("@iobroker/adapter-core", () => {
     public extendObject = vi.fn(async () => {});
     public getObjectAsync = vi.fn(() => Promise.resolve(null));
     public delObjectAsync = vi.fn(async () => {});
+    /** What the object database holds, by full id; null = whatever is asked for exists. */
+    public objectTree: Record<string, unknown> | null = null;
+    public getObjectListAsync = vi.fn(({ startkey, endkey }: { startkey: string; endkey: string }) => {
+      const tree = this.objectTree ?? { [startkey]: { type: "channel" } };
+      const rows = Object.entries(tree)
+        .filter(([id]) => id >= startkey && id <= endkey)
+        .map(([id, value]) => ({ id, value }));
+      return Promise.resolve({ rows });
+    });
     public getAdapterObjectsAsync = vi.fn(() => Promise.resolve({}));
     public getObjectViewAsync = vi.fn(() => Promise.resolve({ rows: [] as { id: string }[] }));
     public getForeignObjectAsync = vi.fn((id: string) =>
@@ -524,7 +533,7 @@ describe("object housekeeping", () => {
     const adapter = makeAdapter();
     internals(adapter).knownStateIds = new Set(["deep-api.available", "deep-api.credits.remaining"]);
     await internals(adapter).removeMovedStates([{ id: "deep-api" }]);
-    expect(adapter.delObjectAsync).toHaveBeenCalledWith("deep-api.available");
+    expect(adapter.delObjectAsync).toHaveBeenCalledWith("deep-api.available", { recursive: false });
     expect(adapter.delObjectAsync).toHaveBeenCalledTimes(1);
     // Done after the first start — the snapshot no longer holds the id.
     await internals(adapter).removeMovedStates([{ id: "deep-api" }]);
@@ -748,6 +757,8 @@ describe("discarded account rows reach the log", () => {
       ],
       pollInterval: 300,
       notifications: true,
+      deleteRecordedStates: true,
+      deleteRecordedHistory: false,
     };
     await (adapter as unknown as { onReady(): Promise<void> }).onReady();
     expect(adapter.log.warn).toHaveBeenCalledWith(
@@ -766,6 +777,8 @@ describe("discarded account rows reach the log", () => {
       accounts: [{ name: "Router", provider: "openrouter", credentialId: "system.credentials.or", warnThreshold: 80 }],
       pollInterval: 300,
       notifications: true,
+      deleteRecordedStates: true,
+      deleteRecordedHistory: false,
     };
     await (withNotifications as unknown as { onReady(): Promise<void> }).onReady();
 
@@ -774,6 +787,8 @@ describe("discarded account rows reach the log", () => {
       accounts: [{ name: "Router", provider: "openrouter", credentialId: "system.credentials.or", warnThreshold: 80 }],
       pollInterval: 300,
       notifications: false,
+      deleteRecordedStates: true,
+      deleteRecordedHistory: false,
     };
     await (adapter as unknown as { onReady(): Promise<void> }).onReady();
     const deps = (internals(adapter).engine as unknown as { deps: { notify?: unknown } }).deps;
@@ -844,7 +859,7 @@ interface Wiring {
     setProvider?: (id: string, provider: unknown, reason?: string) => Promise<void>;
     deps?: {
       authState?(id: string, rejected: boolean): void;
-      deleteObject(id: string): Promise<void>;
+      deleteObject(id: string): Promise<boolean>;
       listStateIds(prefix: string): Promise<string[]>;
       readState(id: string): Promise<unknown>;
       upsertObject(def: { id: string; type: string; common: Record<string, unknown> }): Promise<void>;
@@ -859,6 +874,86 @@ const wiring = (adapter: AiUsageAdapter): Wiring => adapter as unknown as Wiring
 
 /** A key account row, as the settings page stores it. */
 const KEY_ROW = { name: "Router", provider: "openrouter", credentialId: "system.credentials.or", warnThreshold: 80 };
+
+/**
+ * Puts objects into the fake database.
+ *
+ * @param adapter the adapter under test
+ * @param tree the objects, by id relative to the instance
+ */
+function objectTree(adapter: AiUsageAdapter, tree: Record<string, unknown>): void {
+  (adapter as unknown as { objectTree: Record<string, unknown> }).objectTree = Object.fromEntries(
+    Object.entries(tree).map(([id, value]) => [`ai-usage.0.${id}`, value]),
+  );
+}
+
+/** A datapoint another adapter uses. */
+const USED = { type: "state", common: { custom: { "telegram.0": { enabled: true } } } };
+
+describe("the two deletion options", () => {
+  /**
+   * An adapter whose vanished window has one used and one unused datapoint.
+   *
+   * @param deleteRecordedStates the first option
+   */
+  async function withUsedWindow(deleteRecordedStates: boolean): Promise<AiUsageAdapter> {
+    const adapter = makeAdapter();
+    adapter.config = {
+      accounts: [KEY_ROW],
+      pollInterval: 300,
+      deleteRecordedStates,
+      deleteRecordedHistory: false,
+    } as unknown as ioBroker.AdapterConfig;
+    await internals(adapter).onReady();
+    objectTree(adapter, {
+      "router-api.limits.week": { type: "channel" },
+      "router-api.limits.week.percent": USED,
+      "router-api.limits.week.resetAt": { type: "state" },
+    });
+    internals(adapter).knownStateIds = new Set(["router-api.limits.week.percent", "router-api.limits.week.resetAt"]);
+    vi.mocked(adapter.delObjectAsync).mockClear();
+    vi.mocked(adapter.setStateChangedAsync).mockClear();
+    return adapter;
+  }
+
+  test("off: a used datapoint stays, is emptied and not counted as removed", async () => {
+    const adapter = await withUsedWindow(false);
+    expect(await wiring(adapter).engine?.deps?.deleteObject("router-api.limits.week")).toBe(false);
+    expect(vi.mocked(adapter.delObjectAsync).mock.calls.map(call => call[0])).toEqual([
+      "ai-usage.0.router-api.limits.week.resetAt",
+    ]);
+    // Nothing updates it any more — its last value would read as current.
+    expect(adapter.setStateChangedAsync).toHaveBeenCalledTimes(1);
+    expect(adapter.setStateChangedAsync).toHaveBeenCalledWith("router-api.limits.week.percent", {
+      val: null,
+      ack: true,
+    });
+    expect(wiring(adapter).removedStates).toBe(1);
+    expect([...internals(adapter).knownStateIds]).toEqual(["router-api.limits.week.percent"]);
+    internals(adapter).onUnload(() => undefined);
+  });
+
+  test("on: it goes with the rest, and nothing is written to it", async () => {
+    const adapter = await withUsedWindow(true);
+    expect(await wiring(adapter).engine?.deps?.deleteObject("router-api.limits.week")).toBe(true);
+    expect(adapter.delObjectAsync).toHaveBeenCalledWith("router-api.limits.week", { recursive: true });
+    expect(adapter.setStateChangedAsync).not.toHaveBeenCalled();
+    expect(wiring(adapter).removedStates).toBe(2);
+    internals(adapter).onUnload(() => undefined);
+  });
+
+  test("off: a removed account keeps its used datapoint, emptied", async () => {
+    const adapter = await withUsedWindow(false);
+    internals(adapter).existingObjectIds = new Set(["router-api.limits.week.percent"]);
+    await internals(adapter).cleanupStaleObjects([{ id: "claude" }]);
+    expect(adapter.setStateChangedAsync).toHaveBeenCalledWith("router-api.limits.week.percent", {
+      val: null,
+      ack: true,
+    });
+    expect(internals(adapter).knownStateIds.has("router-api.limits.week.percent")).toBe(true);
+    internals(adapter).onUnload(() => undefined);
+  });
+});
 
 describe("audit 2026-09-25 — the adapter layer", () => {
   test("the datapoint balance counts states only, never channels", async () => {
@@ -1034,6 +1129,7 @@ describe("audit 2026-09-25 — the adapter layer", () => {
     const adapter = makeAdapter();
     internals(adapter).existingObjectIds = new Set(["old1.x", "old2.y"]);
     internals(adapter).knownStateIds = new Set(["old1.x", "old2.y"]);
+    objectTree(adapter, { "old1.x": { type: "state" }, "old2.y": { type: "state" } });
     const attempts: string[] = [];
     adapter.delObjectAsync = vi.fn((id: string) => {
       attempts.push(id);

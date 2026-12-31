@@ -1,4 +1,4 @@
-import { errorText } from "./error-text";
+import { errText } from "./err-text";
 import { HostPause } from "./host-pause";
 import { FetchError } from "./provider";
 
@@ -121,7 +121,7 @@ async function request(url: string, init: RequestInit, authOn400 = false): Promi
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   } catch (e) {
-    throw new FetchError("network", errorText(e));
+    throw new FetchError("network", errText(e));
   }
   const waitMs = retryAfterMs(response.headers.get("retry-after"), Date.now());
   if (response.status === 429) {
@@ -160,12 +160,12 @@ async function request(url: string, init: RequestInit, authOn400 = false): Promi
     // The cap's own verdict passes through unchanged; anything else here is a
     // connection that died mid-body, which counts as a service fault exactly as an
     // unreadable body always did.
-    throw e instanceof FetchError ? e : new FetchError("service", `unreadable body: ${errorText(e)}`);
+    throw e instanceof FetchError ? e : new FetchError("service", `unreadable body: ${errText(e)}`);
   }
   try {
     return JSON.parse(text) as unknown;
   } catch (e) {
-    throw new FetchError("service", `invalid JSON: ${errorText(e)}`);
+    throw new FetchError("service", `invalid JSON: ${errText(e)}`);
   }
 }
 

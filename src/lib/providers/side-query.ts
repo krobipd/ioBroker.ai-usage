@@ -1,4 +1,4 @@
-import { errorText } from "../error-text";
+import { errText } from "../err-text";
 import { LogOnce, type LogOnceLogger } from "../log-once";
 import { FetchError } from "../provider";
 
@@ -46,7 +46,7 @@ export class SideQuery {
    * @param error the thrown value
    */
   public failed(error: unknown): void {
-    const text = `${this.what} could not be read — ${errorText(error)}; the last values are kept`;
+    const text = `${this.what} could not be read — ${errText(error)}; the last values are kept`;
     if (!this.delivered || (error instanceof FetchError && error.kind === "network")) {
       this.log.debug(text);
       return;

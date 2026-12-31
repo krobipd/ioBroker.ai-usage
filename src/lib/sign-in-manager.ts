@@ -1,4 +1,4 @@
-import { errorText } from "./error-text";
+import { errText } from "./err-text";
 import type { FormPost, JsonPost } from "./http";
 import { PROVIDER_LABELS, SIGN_IN_FLOWS, SIGN_IN_WINDOW_MS, attemptExpired, type SignInState } from "./sign-in";
 import { FetchError, type TokenSet, type TokenStore } from "./provider";
@@ -132,7 +132,7 @@ export class SignInManager {
         expiresAt: start.expiresAt,
       };
     } catch (e) {
-      const reason = errorText(e);
+      const reason = errText(e);
       this.failures.set(provider, reason);
       return { status: "failed", reason };
     }
@@ -174,7 +174,7 @@ export class SignInManager {
       await this.finish(provider, tokens);
       return { status: "signed-in" };
     } catch (e) {
-      const reason = errorText(e);
+      const reason = errText(e);
       this.failures.set(provider, reason);
       return { status: "failed", reason };
     }
@@ -243,7 +243,7 @@ export class SignInManager {
     } catch (e) {
       // The store has already forgotten the tokens in memory; the FILE survived. The
       // card must say so — the sign-in would return with the next restart.
-      failed = errorText(e);
+      failed = errText(e);
     }
     // Either way the adapter no longer holds usable tokens: ask at once, so the
     // account's alarms go the moment the page says "signed out" (decision 82).
@@ -332,7 +332,7 @@ export class SignInManager {
         if (current()) {
           this.stopPoller(provider);
           this.attempts.delete(provider);
-          this.failures.set(provider, errorText(e));
+          this.failures.set(provider, errText(e));
         }
       } finally {
         this.polling.delete(provider);

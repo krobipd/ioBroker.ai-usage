@@ -66,6 +66,8 @@ account — please open an issue if something looks wrong.
 | **Warn at %**     | Per account: one notification when a plan-wide limit window crosses this utilisation                 | 80      |
 | **Poll interval** | How often each account is queried, 60–3600 seconds. The floor keeps the provider from throttling you | 300     |
 | **Notifications** | One notification on threshold crossing or broken credentials                                         | on      |
+| **Delete datapoints** | Whether a datapoint the adapter no longer needs goes even if you record it or another adapter uses it. Off: it stays, empty, and the log names it | on |
+| **Delete the history data too** | Whether its values in history, sql or influxdb go as well. Off: they stay there | off |
 
 ---
 
@@ -165,6 +167,7 @@ so instead of pretending to be connected; signing in again is all it takes.
 
 ### **WORK IN PROGRESS**
 
+- New: Two settings decide what happens to a datapoint the adapter no longer needs when you record it or another adapter uses it — whether it is deleted, and whether its recorded values go as well
 - Fixed: After a provider throttled one account, a second account of the same provider or a new sign-in kept asking it — now everything waits until the pause is over
 - Fixed: A ChatGPT sign-in no longer breaks off when OpenAI throttles while you are entering the code
 - Fixed: ChatGPT and Google showed a reset time that moved along with the clock although nothing had been used — it now stays empty until the window starts

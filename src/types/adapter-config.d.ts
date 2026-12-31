@@ -21,6 +21,10 @@ declare global {
       pollInterval: number;
       /** Whether to raise ioBroker notifications on threshold/auth problems. */
       notifications: boolean;
+      /** Whether a vanished datapoint goes although another adapter uses it. */
+      deleteRecordedStates: boolean;
+      /** Whether its recorded values go as well — only while the first option is on. */
+      deleteRecordedHistory: boolean;
     }
   }
 }
